@@ -10,7 +10,9 @@
   simulator. 12 vCPUs instead of 8 made it slower on a 16-vCPU shared host.
 - **Fragile spots.** The first WDA launch after boot dies; SpringBoard rejects some launch patterns;
   vphoned is deaf on about one boot in 15–20. Workarounds are in place, but iOS, Xcode or vphone-linux
-  updates may move them.
+  updates may move them. Flaky scenarios seen once each: typed characters lost under load (`login`),
+  location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
+  retry `location.set` until it succeeds), first Safari page load over 120 s (`home`).
 - **Licence.** Running iOS and Xcode's DDI outside Apple hardware may breach Apple's terms.
 
 ## Next steps, by expected gain

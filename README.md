@@ -29,7 +29,8 @@ The only vphone failure (`large-dom`) also fails on the simulator: WebKit does n
 
 Cold start of a new runner host, measured: server created and ready to run jobs in **140 s**
 (Docker image loaded from a volume, VM used in place through a copy-on-write overlay);
-WebDriverAgent ready **≈ 6 min** after the job starts. Details in [docs/04-measurements.md](docs/04-measurements.md).
+WebDriverAgent ready **≈ 5–6 min** after the job starts; from nothing to the end of the first 35-scenario
+run: **≈ 28 min**. Details in [docs/04-measurements.md](docs/04-measurements.md).
 
 ## How it works
 

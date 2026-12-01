@@ -24,6 +24,7 @@ guest SMP=8, MEM=8G, software GPU (lavapipe). Guest: iPhone17,3, iOS 26.6.2 (23G
 | GitHub macos-26 simulator (iPhone 17 Pro Max, iOS 26.2) | 29/35 | 558 s | + boot 107 s, WDA build 278 s, WDA start 83 s |
 | vphone in Docker, full job (CPX62, SMP=8) | 33/35 | 1 253 s | job total 27 min 54 s; `home` failed (Safari cold) |
 | vphone in Docker, SMP=12 (CPX62) | 34/35 | 1 448 s | slower: WDA ready 525 s vs 420 s, scenarios (without `home`) 1 356 s vs 1 213 s |
+| vphone in Docker, **fresh CCX43** (16 dedicated vCPU), slim image + overlay | 32/35 | 1 241 s | scenarios without `home` 1 084 s (≈ 11 % faster than CPX62); `login` lost typed characters, `geolocation` got no prompt (location simulation failed at start-up) |
 
 WDA session creation: ≈ 87 s with Safari cold, ≈ 3–8 s when Safari already runs.
 Simulator-only failures: checkboxes, dynamic-loading-2, entry-ad, login, login-bad (no "Next" bar above the
@@ -37,7 +38,7 @@ keyboard, which the forms relied on).
 | QEMU start → vphoned answers | ≈ 90 – 120 s | ≈ 90 – 120 s |
 | Unlock, testmanagerd, location, config | 6 min with socat calls → **15 s** with the Node client | 15 s |
 | WDA launch, relaunch, ready | ≈ 100 s | ≈ 100 s |
-| **WDA ready after job start** | 420 s | **361 s** |
+| **WDA ready after job start** | 420 s | **361 s** (CPX62), **315 s** (CCX43) |
 
 ## A new runner host from nothing (Hetzner, one command)
 
@@ -52,6 +53,9 @@ keyboard, which the forms relied on).
 | Docker installed (apt) | 15 s |
 | Runner image loaded from the volume (1.8 GB zstd) | 44 s |
 | **Host ready to run jobs** | **140 s** |
+| Then, in the first job: WDA ready | 315 s |
+| Then: the 35 scenarios | 1 241 s |
+| **From nothing to the end of the first suite** | **≈ 28 min 20 s** |
 
 Before this work the same host needed ≈ 14 min of `setup.sh`, 23 min of image build and an upload of the
 VM (10 min at 21 MB/s from a home connection).
