@@ -77,5 +77,7 @@ The home-made driver was dropped.
 - Per-job VM copy (81 s) replaced by a qcow2 overlay on the read-only reference (3 s).
 - One-command provisioning of a fresh Hetzner server with cloud-init: **ready to run jobs in 140 s**.
 - 12 vCPUs instead of 8: slower (16 shared cores are saturated by vCPUs + software GPU threads).
+- A native app (our test app) driven by the real WDA and by Appium XCUITest on Linux: 11/11 steps,
+  43–47 s.
 - Cost study ([06-costs.md](06-costs.md)): cheaper than GitHub's macOS runners and than a rented Mac mini
   below ≈ 50 jobs/day thanks to hourly billing; a rented Mac mini wins at steady volume.

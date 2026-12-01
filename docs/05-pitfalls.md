@@ -70,6 +70,16 @@ relaunch once after boot; forward the port with `hostfwd`.
 | Safari cold start | session creation 87 s instead of 3 s; first page load can exceed 120 s: warm Safari up before the suite |
 | Alert buttons | "Close" on iOS 26 for an `alert()` |
 
+## Native apps
+
+| Pitfall | Workaround |
+|---|---|
+| Appium `mobile: launchApp` on a running app | it only activates it, on the screen it was left on: `mobile: terminateApp` first |
+| `appium:bundleId` capability on a vphone | the driver queries installation_proxy over usbmuxd and fails: launch with `mobile: launchApp` instead |
+| Entitlements needing an Apple provisioning profile | lost when vphoned re-signs the app: those features fail |
+| Jailbreak detection, App Attest, DeviceCheck | the guest looks jailbroken (patched kernel, `/var/jb`): expect refusals |
+| App Store apps | FairPlay-encrypted: use the publisher's unencrypted build |
+
 ## Provisioning (Hetzner)
 
 | Pitfall | Workaround |

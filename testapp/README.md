@@ -13,5 +13,5 @@ vphoned signs an app inside the guest when installing it, so no Apple certificat
 | `counter` | text | `Taps : N` |
 | `nextButton` | link | opens the detail screen (text `detailText`) |
 
-Install it in the guest: `node ci/rpc.js` with `files` upload + `apps.install`, or reuse
-`wda/install-wda.js` as a template. On a Mac: `brew install xcodegen && xcodegen generate`.
+Install it in the guest with `node ci/install-ipa.js VPhoneTestApp.ipa dev.vphone.testapp`, then run
+[../tests/testapp.mjs](../tests/testapp.mjs). On a Mac: `brew install xcodegen && xcodegen generate`.

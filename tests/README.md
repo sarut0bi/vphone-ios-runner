@@ -1,4 +1,11 @@
-# the-internet suite
+# Tests
+
+- `the-internet-wda.mjs`: 35 Safari scenarios (below).
+- `testapp.mjs`: the native test app ([../testapp/](../testapp/)): type, tap, read labels, navigate;
+  `MODE=wda` or `MODE=appium`, `BUNDLE_ID` (default `dev.vphone.testapp`). Install the app first with
+  `node ci/install-ipa.js VPhoneTestApp.ipa`. Writes `out/testapp-<mode>.json` and two screenshots.
+
+## the-internet suite
 
 35 scenarios on [the-internet.herokuapp.com](https://the-internet.herokuapp.com) in Safari, with native
 XCUITest selectors (predicate strings, class chains, accessibility ids). No custom layer: plain W3C

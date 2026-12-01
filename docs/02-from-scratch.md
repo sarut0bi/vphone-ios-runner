@@ -207,6 +207,20 @@ docker run --rm --device /dev/vhost-vsock --shm-size=12g --security-opt seccomp=
   `test_exit`), `job/serial.log`, and `tests/out/results.json` with one screenshot per scenario.
 - Any command can replace the suite: it gets `WDA_URL=http://127.0.0.1:8100`.
 
+**Your own app.** Build it for a device (unsigned is fine, or a development build), install it, test it:
+
+```bash
+node ci/install-ipa.js MyApp.ipa com.example.myapp      # vphoned signs it inside the guest
+WDA_URL=http://127.0.0.1:8100 node tests/testapp.mjs      # example: the test app in testapp/
+```
+
+With WDA directly, a session with the `bundleId` capability (re)launches the app. With Appium, do not pass
+`appium:bundleId` (the driver would check the app over usbmuxd): call `mobile: terminateApp` then
+`mobile: launchApp` — `launchApp` alone only brings a running app to the front, in whatever screen it was left.
+Apps relying on Apple-provisioned entitlements (push, iCloud, App Groups, Sign in with Apple, Apple Pay),
+on App Attest/DeviceCheck, or refusing jailbroken devices (this guest has a patched kernel and `/var/jb`)
+will not fully work; App Store builds are FairPlay-encrypted and need the publisher's own build.
+
 **Appium instead of raw WebDriver.** The official XCUITest driver runs on Linux against this WDA:
 
 ```bash

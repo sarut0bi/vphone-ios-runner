@@ -30,6 +30,18 @@ WDA session creation: ≈ 87 s with Safari cold, ≈ 3–8 s when Safari already
 Simulator-only failures: checkboxes, dynamic-loading-2, entry-ad, login, login-bad (no "Next" bar above the
 keyboard, which the forms relied on).
 
+## A native app (testapp, 11 steps)
+
+App installed with `ci/install-ipa.js` (vphoned signs it in the guest): 11.7 s.
+
+| Mode | Result | Time |
+|---|---|---|
+| WebDriverAgent directly, app cold | 11/11 | 61 s (session + launch 4.3 s) |
+| WebDriverAgent directly, again | 11/11 | 43 s |
+| Appium XCUITest driver on Linux | 11/11 | 47 s (session + terminate + launch 8.1 s) |
+
+Typing a word takes 10–13 s, a tap 3–5 s, reading a label 2–2.5 s (each includes WDA's element lookup).
+
 ## Job start-up (inside Docker)
 
 | Phase | Full copy of the VM (first version) | qcow2 overlay (current) |
