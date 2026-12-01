@@ -1,0 +1,78 @@
+#cloud-config
+# First boot of a vphone runner host (used by new-runner.sh, which fills in the @...@ fields).
+# Everything runs in one script so each step is timed in /var/log/vphone-provision.log; the
+# independent steps (Docker install, volume mount, runner download) run in parallel.
+users:
+  - name: vphone
+    shell: /bin/bash
+    ssh_authorized_keys: ["@PUBKEY@"]
+package_update: false
+package_upgrade: false
+write_files:
+  - path: /etc/modules-load.d/vphone.conf
+    content: "vhost_vsock\n"
+  - path: /usr/local/sbin/vphone-provision
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -uo pipefail
+      exec >>/var/log/vphone-provision.log 2>&1
+      export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+      mkdir -p /var/lib/vphone
+      t0=$(date +%s)
+      mark() { echo "[$(( $(date +%s) - t0 ))s, uptime $(cut -d. -f1 /proc/uptime)s] $*"; }
+      fail() { mark "FAILED: $*"; touch /var/lib/vphone/failed; exit 1; }
+      mark start
+      modprobe vhost_vsock && chmod 666 /dev/vhost-vsock || fail vhost_vsock
+      mark vhost_vsock
+
+      # 1) Docker (apt) and 2) the volume, in parallel.
+      ( apt-get -o DPkg::Lock::Timeout=600 update -qq \
+        && apt-get -o DPkg::Lock::Timeout=600 install -y -qq --no-install-recommends docker.io zstd >/dev/null \
+        && mark "docker installed" ) &
+      apt_pid=$!
+      dev=""
+      for _ in $(seq 120); do
+        dev=$(ls /dev/disk/by-id/scsi-0HC_Volume_* 2>/dev/null | head -1)
+        [ -n "$dev" ] && break; sleep 1
+      done
+      [ -n "$dev" ] || fail "no Hetzner volume attached"
+      mkdir -p /mnt/vphone-volume
+      mount -o noatime "$dev" /mnt/vphone-volume || fail "mount $dev"
+      store=/mnt/vphone-volume/vphone/store
+      [ -d "$store/vm" ] || fail "no reference VM in $store"
+      echo "$store" > /var/lib/vphone/store
+      echo "$dev /mnt/vphone-volume ext4 defaults,noatime,nofail 0 2" >> /etc/fstab
+      mark "volume mounted ($dev)"
+
+      # 3) Optional GitHub Actions runner, downloaded while Docker installs.
+      runner_url="@RUNNER_URL@" runner_token="@RUNNER_TOKEN@"
+      if [ -n "$runner_url" ] && [ -n "$runner_token" ]; then
+        ( v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | sed -n 's/.*"tag_name": "v\([^"]*\)".*/\1/p') \
+          && install -d -o vphone -g vphone /home/vphone/actions-runner \
+          && curl -fsSL "https://github.com/actions/runner/releases/download/v$v/actions-runner-linux-x64-$v.tar.gz" \
+             | sudo -u vphone tar -xz -C /home/vphone/actions-runner \
+          && mark "runner $v downloaded" ) &
+        runner_pid=$!
+      fi
+
+      wait "$apt_pid" || fail "docker install"
+      usermod -aG docker vphone
+      systemctl enable --now docker >/dev/null 2>&1
+      zstd -dc "$store/vphone-ci.tar.zst" | docker load -q || fail "docker load"
+      mark "image loaded"
+
+      if [ -n "${runner_pid:-}" ]; then
+        wait "$runner_pid" || fail "runner download"
+        cd /home/vphone/actions-runner
+        # The vphone-wda workflow reads the store path from VPHONE_STORE.
+        echo "VPHONE_STORE=$store" | sudo -u vphone tee -a .env >/dev/null
+        sudo -u vphone ./config.sh --unattended --url "$runner_url" --token "$runner_token" \
+          --name "$(hostname)" --labels self-hosted,linux,vphone --replace || fail "runner config"
+        ./svc.sh install vphone >/dev/null && ./svc.sh start >/dev/null || fail "runner service"
+        mark "runner registered"
+      fi
+      touch /var/lib/vphone/ready
+      mark ready
+runcmd:
+  - [/usr/local/sbin/vphone-provision]

@@ -1,0 +1,17 @@
+# Results and job directories
+tests/out/
+job/
+# Never commit Apple software or VM images
+*.ipa
+*.ipsw
+*.dmg
+*.tgz
+*.tar.zst
+*.xctestconfiguration
+ddi-root/
+ddi-patched/
+Disk.img
+# testapp build products
+testapp/*.xcodeproj
+testapp/build/
+__pycache__/

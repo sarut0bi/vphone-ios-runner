@@ -1,0 +1,35 @@
+# PRIVATE repository only: the DDI is Apple software from Xcode and must not be published.
+# Extracts the iOS developer disk image's file tree (testmanagerd, XCTest, XCUIAutomation, ...).
+name: extract-ddi
+on: workflow_dispatch
+jobs:
+  ddi:
+    runs-on: macos-26
+    steps:
+      - name: Find the iOS DDI of this Xcode
+        id: find
+        run: |
+          xcodebuild -version
+          xc=$(xcode-select -p)/..
+          src=$(find "$xc/Resources/CoreDeviceDDIs" /Library/Developer/DeveloperDiskImages -maxdepth 2 -iname 'iOS_DDI*' 2>/dev/null | head -1)
+          test -n "$src" && echo "src=$src" >> "$GITHUB_OUTPUT"
+          echo "DDI: $src"; plutil -p "$src/version.plist"
+      - name: Tar the DDI root (binaries, frameworks, XPC services, plists)
+        run: |
+          set -e
+          dmg=$(ls "${{ steps.find.outputs.src }}"/Restore/*.dmg | head -1)
+          hdiutil attach -readonly -nobrowse -mountpoint /tmp/ddiroot "$dmg" >/dev/null
+          (cd /tmp/ddiroot && find . \( -name '*.swiftinterface' -o -name '*.swiftdoc' -o -name '*.swiftmodule' \
+              -o -name '*.h' -o -name '*.modulemap' -o -path './usr/share/*' \) -prune -o \( -type f -o -type l \) -print \
+              | sort > /tmp/list.txt)
+          tar -C /tmp/ddiroot -czf ddi-root.tgz -T /tmp/list.txt
+          hdiutil detach /tmp/ddiroot >/dev/null
+          cp "${{ steps.find.outputs.src }}/version.plist" .
+          ls -la ddi-root.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ddi-root
+          path: |
+            ddi-root.tgz
+            version.plist
+          retention-days: 1

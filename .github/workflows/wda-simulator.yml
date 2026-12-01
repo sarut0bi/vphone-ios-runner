@@ -1,0 +1,91 @@
+# Runs tests/the-internet-wda.mjs against WebDriverAgent on an iOS Simulator of a GitHub macOS
+# runner, to compare with the same suite on the vphone-linux virtual iPhone.
+name: wda-simulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated scenario ids (empty = all)
+        default: ''
+  push:
+    paths:
+      - 'tests/**'
+      - '.github/workflows/wda-simulator.yml'
+
+jobs:
+  suite:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Pick and boot an iPhone simulator (iOS 26)
+        id: sim
+        run: |
+          t0=$(date +%s)
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          cands = [(rt, dev) for rt, devs in d.items() if "iOS-26" in rt for dev in devs if dev["name"].startswith("iPhone")]
+          cands.sort(key=lambda c: ("Pro Max" not in c[1]["name"], c[0]))
+          rt, dev = cands[0]
+          print(dev["udid"]); print(dev["name"], rt, file=sys.stderr)')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "boot_s=$(( $(date +%s) - t0 ))" >> "$GITHUB_OUTPUT"
+          echo "simulator booted in $(( $(date +%s) - t0 )) s"
+
+      - name: Build WebDriverAgent for the simulator
+        id: build
+        run: |
+          t0=$(date +%s)
+          git clone --depth 1 https://github.com/appium/WebDriverAgent.git wda-src
+          xcodebuild -project wda-src/WebDriverAgent.xcodeproj -scheme WebDriverAgentRunner \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath wda-build \
+            build-for-testing -quiet
+          echo "build_s=$(( $(date +%s) - t0 ))" >> "$GITHUB_OUTPUT"
+          echo "WDA built in $(( $(date +%s) - t0 )) s"
+
+      - name: Start WebDriverAgent
+        id: wda
+        run: |
+          t0=$(date +%s)
+          xctestrun=$(find wda-build/Build/Products -name '*.xctestrun' | head -1)
+          nohup xcodebuild test-without-building -xctestrun "$xctestrun" \
+            -destination "id=${{ steps.sim.outputs.udid }}" > wda.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -sf -m 3 http://127.0.0.1:8100/status >/dev/null && break
+            sleep 2
+          done
+          curl -s http://127.0.0.1:8100/status
+          echo "wda_s=$(( $(date +%s) - t0 ))" >> "$GITHUB_OUTPUT"
+          echo "WDA ready in $(( $(date +%s) - t0 )) s"
+
+      - name: the-internet suite
+        working-directory: tests
+        run: |
+          t0=$(date +%s)
+          RUN_HOST="GitHub macos-26 + simulateur" WDA_URL=http://127.0.0.1:8100 node the-internet-wda.mjs "${{ inputs.only }}"
+          echo "suite: $(( $(date +%s) - t0 )) s"
+          python3 - <<'EOF'
+          import json
+          r = json.load(open("out/results.json"))
+          r["setup"] = {"simulator_boot_s": int("${{ steps.sim.outputs.boot_s }}"), "wda_build_s": int("${{ steps.build.outputs.build_s }}"), "wda_start_s": int("${{ steps.wda.outputs.wda_s }}")}
+          json.dump(r, open("out/results.json", "w"), indent=2)
+          print(r["passed"], "/", len(r["scenarios"]), "OK,", round(r["total_ms"] / 1000), "s")
+          EOF
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wda-simulator-results
+          path: |
+            tests/out
+            wda.log
+          retention-days: 14

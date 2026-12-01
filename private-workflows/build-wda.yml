@@ -1,0 +1,32 @@
+# PRIVATE repository only: the .ipa bundles Xcode's XCTest frameworks (Apple software).
+# Builds Appium's WebDriverAgent for a real device, unsigned (build-for-testing).
+name: build-wda
+on:
+  workflow_dispatch:
+    inputs:
+      wda_ref:
+        description: appium/WebDriverAgent git ref (the documented runs used master, which reported WDA 16.15.3)
+        default: master
+jobs:
+  wda:
+    # Same Xcode as the DDI extracted by extract-ddi.yml.
+    runs-on: macos-26
+    steps:
+      - run: xcodebuild -version
+      - run: git clone --depth 1 --branch "${{ inputs.wda_ref }}" https://github.com/appium/WebDriverAgent.git wda-src
+      - name: Build for testing (unsigned)
+        run: |
+          xcodebuild -project wda-src/WebDriverAgent.xcodeproj -scheme WebDriverAgentRunner \
+            -destination generic/platform=iOS -derivedDataPath wda-build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build-for-testing
+      - name: Package .ipa
+        run: |
+          app=$(find wda-build/Build/Products -maxdepth 2 -name 'WebDriverAgentRunner-Runner.app' | head -1)
+          mkdir -p Payload && cp -R "$app" Payload/
+          zip -qry WebDriverAgentRunner.ipa Payload
+          ls -la WebDriverAgentRunner.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WebDriverAgentRunner
+          path: WebDriverAgentRunner.ipa
+          retention-days: 1

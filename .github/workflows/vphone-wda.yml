@@ -1,0 +1,50 @@
+# Runs the WDA suite on a vphone-linux virtual iPhone, on a self-hosted Linux runner.
+# The runner host needs: Docker, the vhost_vsock module, 16+ vCPU, 32 GB RAM, and the private storage
+# with the reference VM at $VPHONE_STORE (a VM dir "vm" next to its wda.xctestconfiguration).
+# Never use a GitHub-hosted runner for this, and never upload the VM or the DDI as an artifact.
+# seccomp=unconfined: Docker's default profile refuses socket(AF_VSOCK), which the vphoned client needs.
+# (A narrower profile that only adds address family 40 to Docker's default works too.)
+name: vphone-wda
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated scenario ids (empty = all)
+        default: ''
+
+jobs:
+  suite:
+    runs-on: [self-hosted, linux, vphone]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # ci/provision loads the image from the volume at first boot; build it only when missing.
+      - name: Runner image
+        run: docker image inspect vphone-ci >/dev/null 2>&1 || docker build -t vphone-ci ci
+
+      - name: Boot the virtual iPhone, start WebDriverAgent, run the suite
+        run: |
+          # The store path: set by ci/provision in the runner's .env, or the default mount point.
+          VPHONE_STORE=${VPHONE_STORE:-/mnt/vphone-volume/vphone/store}
+          # The container's user (vphone, uid 1001 after ubuntu's 1000) writes into both mounts.
+          mkdir -p job && chmod 777 job tests
+          docker run --rm \
+            --device /dev/vhost-vsock --shm-size=12g \
+            --security-opt seccomp=unconfined \
+            -e CID=3 -e SMP=8 -e RUN_HOST="vphone-linux (self-hosted) + WDA" -e SKIP_EXPECTED=large-dom \
+            -v "$VPHONE_STORE":/data:ro \
+            -v "$PWD/tests":/tests \
+            -v "$PWD/job":/tmp/vphone-job \
+            vphone-ci node /tests/the-internet-wda.mjs "${{ inputs.only }}"
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vphone-wda-results
+          path: |
+            tests/out
+            job/timings.json
+            job/serial.log
+          retention-days: 14

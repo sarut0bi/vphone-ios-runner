@@ -1,0 +1,23 @@
+# Builds the XCTestConfiguration archive WebDriverAgent reads (XCTestConfigurationFilePath) in the guest,
+# with Xcode's own XCTestConfiguration class. Input: the app's bundle path in the guest
+# (printed by wda/install-wda.js as bundle_path).
+name: xctestconfig
+on:
+  workflow_dispatch:
+    inputs:
+      app_path:
+        description: WebDriverAgentRunner-Runner.app path in the guest
+        required: true
+jobs:
+  config:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export DEVELOPER_DIR=$(xcode-select -p)
+          xcrun swift wda/make-xctestconfig.swift "${{ inputs.app_path }}" wda.xctestconfiguration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xctestconfig
+          path: wda.xctestconfiguration
+          retention-days: 1

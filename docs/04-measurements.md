@@ -1,0 +1,65 @@
+# 4. Measurements
+
+Host unless stated: Hetzner **CPX62** (16 shared AMD EPYC Genoa vCPU, 32 GB, no GPU, no KVM, Ubuntu 26.04),
+guest SMP=8, MEM=8G, software GPU (lavapipe). Guest: iPhone17,3, iOS 26.6.2 (23G90), 1x scale.
+
+## Building and creating
+
+| Step | Laptop (i7-7500U, 4 threads) | CPX62 |
+|---|---|---|
+| vphone-linux `setup.sh` (deps + build) | 1 h 15 | 12 min |
+| IPSW download (11 GB) | 14 min (12 MB/s) | < 1 min (≈ 200 MB/s) |
+| VM creation up to first boot (restore, cfw…) | > 15 h (cfw alone 2 h 50) | ≈ 1 h 30 |
+| First boot (data migration) | never finished (watchdog) | 13 min (at 3x) |
+| Normal boot to unlocked home screen | ≈ 23 min | 220 s |
+| Reference VM size | | 20 GB used, 64 GB nominal; 12.7 GB as `tar -S | zstd -3` |
+| Runner Docker image, first build | | 23 min; 28.8 GB, then 6.7 GB slimmed (1.8 GB zstd) |
+
+## The 35-scenario Safari suite
+
+| Run | Result | Suite | Notes |
+|---|---|---|---|
+| vphone, WDA directly (CPX62) | **34/35** | 1 256 s | only `large-dom` fails |
+| vphone, Appium XCUITest driver on Linux | 34/35 | ≈ 21 min | same WDA |
+| GitHub macos-26 simulator (iPhone 17 Pro Max, iOS 26.2) | 29/35 | 558 s | + boot 107 s, WDA build 278 s, WDA start 83 s |
+| vphone in Docker, full job (CPX62, SMP=8) | 33/35 | 1 253 s | job total 27 min 54 s; `home` failed (Safari cold) |
+| vphone in Docker, SMP=12 (CPX62) | 34/35 | 1 448 s | slower: WDA ready 525 s vs 420 s, scenarios (without `home`) 1 356 s vs 1 213 s |
+
+WDA session creation: ≈ 87 s with Safari cold, ≈ 3–8 s when Safari already runs.
+Simulator-only failures: checkboxes, dynamic-loading-2, entry-ad, login, login-bad (no "Next" bar above the
+keyboard, which the forms relied on).
+
+## Job start-up (inside Docker)
+
+| Phase | Full copy of the VM (first version) | qcow2 overlay (current) |
+|---|---|---|
+| Prepare the job's VM | 72 – 81 s | **3 s** |
+| QEMU start → vphoned answers | ≈ 90 – 120 s | ≈ 90 – 120 s |
+| Unlock, testmanagerd, location, config | 6 min with socat calls → **15 s** with the Node client | 15 s |
+| WDA launch, relaunch, ready | ≈ 100 s | ≈ 100 s |
+| **WDA ready after job start** | 420 s | **361 s** |
+
+## A new runner host from nothing (Hetzner, one command)
+
+`ci/provision/new-runner.sh`, image Ubuntu 26.04, store on a volume:
+
+| Step | Time |
+|---|---|
+| Detach the volume from the previous server | 15 s |
+| Create the server (volume attached) | 44 s |
+| SSH reachable | 22 s |
+| cloud-init: `vhost_vsock`, volume mounted | 0 s after start (≈ 14 s after boot) |
+| Docker installed (apt) | 15 s |
+| Runner image loaded from the volume (1.8 GB zstd) | 44 s |
+| **Host ready to run jobs** | **140 s** |
+
+Before this work the same host needed ≈ 14 min of `setup.sh`, 23 min of image build and an upload of the
+VM (10 min at 21 MB/s from a home connection).
+
+## Vphoned and tooling
+
+- `tools/vphoned.sh` (socat) per call: 30–45 s, because vphoned keeps the connection ≈ 30 s after replying.
+  Node client stopping at Content-Length: < 1 s for small calls.
+- Laptop (4 threads): `/v1/health` 44 s, screenshot 58–73 s, `apps.launch` 231 s: too slow for UI tests.
+- Home-made driver on CPX62 (before the real WDA): native app test 85 s (session 27 s, find 3–15 s, click
+  and type < 0.5 s); 7 the-internet scenarios in ≈ 200 s.
