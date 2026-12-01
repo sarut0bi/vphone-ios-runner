@@ -482,7 +482,7 @@ try {
   run.total_ms = Date.now() - total0;
   run.passed = run.scenarios.filter((s) => s.ok).length;
   await writeFile(new URL('results.json', out), JSON.stringify(run, null, 2));
-  console.log(`${run.passed}/${run.scenarios.length} OK, ${(run.total_ms / 1000).toFixed(0)} s au total`);
+  console.log(`${run.passed}/${run.scenarios.length} OK, ${(run.total_ms / 1000).toFixed(0)} s total`);
   // A CI job fails when a scenario fails (SKIP_EXPECTED=large-dom,... tolerates known ones).
   const tolerated = (process.env.SKIP_EXPECTED || '').split(',').filter(Boolean);
   const failed = run.scenarios.filter((x) => !x.ok && !tolerated.includes(x.id));
