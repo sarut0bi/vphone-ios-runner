@@ -72,7 +72,7 @@ relaunch once after boot; forward the port with `hostfwd`.
 
 | Pitfall | Workaround |
 |---|---|
-| Node's `fetch` (undici) gives up when response headers take more than 300 s, whatever `AbortSignal` is passed: 3 of 6 loaded jobs failed opening the Safari session at exactly 300 s (`UND_ERR_HEADERS_TIMEOUT`) | the suites call WDA through `tests/http.mjs` (`node:http`, stops only on the caller's signal) |
+| Node's `fetch` (undici) gives up when response headers take more than 300 s, whatever `AbortSignal` is passed: 3 of 6 loaded jobs failed opening the Safari session at exactly 300 s (`UND_ERR_HEADERS_TIMEOUT`) | the suites call WDA through `tests/http.mjs` (`node:http`, stops only on the caller's signal; it sets `Content-Length`: WDA refuses a chunked body, "Transfer-Encoding is not supported") |
 | The address bar is a `TextField`: typing into "the first text field" sends a Google search | scope fields: `**/XCUIElementTypeWebView/**/XCUIElementTypeTextField` |
 | Keystrokes lost under load (WDA types 60 keys/s): `login` got "Your password is invalid" 1–3 times in 12, and 8 times in 30 when retyping whole fields | type in chunks of 4 (15 keys/s by default; validated 30/30 at 30 keys/s), read the field's length after each chunk (a secure field shows `••••`), backspace and retype only a short chunk: 30/30. Through Appium (which ignores a per-call frequency): `appium:maxTypingFrequency` 15, no key lost at that rate. Known XCTest behaviour on slow targets (Appium's documented workaround is a lower `maxTypingFrequency`), much worse under emulation and load |
 | Tapping a field zooms Safari and the element goes stale | type without tapping (WDA focuses it); find the element again on retry |
