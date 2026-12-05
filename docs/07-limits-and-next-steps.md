@@ -11,7 +11,11 @@
 - **Fragile spots.** The first WDA launch after boot dies; SpringBoard rejects some launch patterns;
   vphoned is deaf on about one boot in 15–20. Workarounds are in place, but iOS, Xcode or vphone-linux
   updates may move them. Flaky scenarios seen once each: location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
-  retry `location.set` until it succeeds), first Safari page load over 120 s (`home`).
+  retry `location.set` until it succeeds), first Safari page load over 120 s (`home`; now 300 s, `FIRST_PAGE_TIMEOUT_MS`).
+- **Native app not re-validated** on the December 2026 stack (PGO QEMU, slimmed VM, 30 Hz, wda-up v7,
+  15 keys/s): `tests/testapp.mjs` last passed 11/11 on 2026-12-01.
+- **Slow hosts.** On a 4-thread laptop WDA dies within seconds of each relaunch, even with
+  `WDA_WATCHDOG_SCALE=40` and `WDA_LAUNCH_SCRIPT_MS=150000`: 8 fast threads remain the minimum.
 - **Third-party app suite not run yet.** `tests/my-demo-app.mjs` (Sauce Labs' My Demo App, 15 scenarios) was
   written from the app's source without a VM; its keyboard handling (the app's Login and To Payment
   buttons sit under the keyboard) and the selectors marked `unverified:` are to be checked on a first run.
@@ -21,7 +25,8 @@
 
 1. **VM snapshot**: works with CRIU on the whole QEMU process (prototype, December 2026, see
    measurements): restore in 2.7 s with WDA ready, instead of ≈ 2–6 min of boot. QEMU's own migration is
-   not an option (the GPU device's state lives in reims-vgpu and blocks it). Left: the vsock patch upstream,
+   not an option (the GPU device's state lives in reims-vgpu and blocks it). Left: tests of the vsock patch (stop/cont without CRIU, stop during a transfer, a failed reopen, QEMU quitting
+   while detached) and sending it upstream,
    storing and fetching the ≈ 11 GB image per host, a faster restore of parallel copies than Podman's
    import, and a snapshot taken after Safari's first (cold) start.
 2. **WDA settings**: `waitForIdleTimeout=0`, `animationCoolOffTimeout=0`, a smaller snapshot depth; Reduce
@@ -29,7 +34,7 @@
 3. **Several VMs per host** and the suite split between them (in progress). With one network namespace
    per VM and `net.vsock.child_ns_mode=local`, every VM can keep CID 3 (verified on Linux 7.0); with CRIU,
    every copy starts from the same snapshot. CPU is the limit: 4 VMs on 16 vCPU saturate the host.
-4. **Warm Safari up** in `wda-up.sh` before the suite (the cold first page load exceeded 120 s once).
+4. **Warm Safari up** in `wda-up.sh` before the suite (the cold first page load exceeded 120 s in most jobs once several VMs share a host).
 5. **A narrow seccomp profile** (Docker's default + `AF_VSOCK`) instead of `unconfined`.
 6. ~~Probes instead of fixed delays in `wda-up.sh`~~ (done, December 2026); still to do: a watchdog
    during tests, diagnostics (screenshot, syslog, WDA stderr) attached on failure, and a nightly

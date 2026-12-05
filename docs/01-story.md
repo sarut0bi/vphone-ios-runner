@@ -81,3 +81,29 @@ The home-made driver was dropped.
   43–47 s.
 - Cost study ([06-costs.md](06-costs.md)): cheaper than GitHub's macOS runners and than a rented Mac mini
   below ≈ 50 jobs/day thanks to hourly billing; a rented Mac mini wins at steady volume.
+
+## Next days — performance, snapshots, parallel jobs, bare metal (up to 2026-12-06)
+
+All on machines billed by the second or hour (Google Cloud c4d-standard-16/48, c4a-highmem-96-metal), deleted
+after use. Numbers in [04-measurements.md](04-measurements.md), traps in [05-pitfalls.md](05-pitfalls.md).
+
+- **QEMU**: ASID-tagged TLB entries (−15 % vCPU time at idle), then a PGO + LTO build (−14 to −41 % at idle,
+  −5 % on the suite). The PGO build first aborted: the fork's TCG debug assertions are wrong and become
+  `__builtin_unreachable()` in a release build; a local switch turns them off (reported upstream). Pinning,
+  huge pages, SMP 6/12 and TB recycling changed nothing; a 30 Hz guest display neither.
+- **Snapshots with CRIU** of the whole QEMU process: restore in 2.7 s with WDA ready, instead of 2–6 min of
+  boot. It needed a local QEMU patch that releases `/dev/vhost-vsock` while the VM is stopped. With Podman and
+  `net.vsock.child_ns_mode=local`, two copies of one snapshot run side by side with the same CID.
+- **WDA start-up** rewritten around probes (`wda-up.sh` v5–v7): relaunch on a stuck or dead WDA, terminate
+  through FrontBoard, kickstart SpringBoard when FrontBoard keeps a dead pid, crash-report diagnostics,
+  options for slow hosts. A 4-thread laptop still cannot keep WDA alive.
+- **Typing**: WDA types at 60 keys/s and the guest drops keys even alone; 15 keys/s never dropped one under
+  any load and is now the default in both modes. Login uses checked, chunked typing: 30/30.
+- **Node's `fetch`** gives up after 300 s without headers: under load, opening a Safari session took longer.
+  The suites now use a small `node:http` client (`tests/http.mjs`, with Content-Length: WDA refuses chunked
+  bodies).
+- **Parallel jobs**: 6 full-suite jobs on a c4d-standard-48; in TCG on the Axion bare metal, 12 jobs is the
+  sweet spot (50.4 jobs/h), 15 collapses. Safari's cold first page gets 300 s (`FIRST_PAGE_TIMEOUT_MS`).
+- **KVM on Arm bare metal** (Axion): iOS boots to launchd, then sepOS panics because the counter runs at
+  1 GHz instead of 24 MHz. What assumes 24 MHz is mapped; the load-time patches are next.
+- **My Demo App** (Sauce Labs) suite written, 15 native scenarios, not run yet.
