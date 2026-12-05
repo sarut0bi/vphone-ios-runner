@@ -51,7 +51,8 @@ relaunch once after boot; forward the port with `hostfwd`.
 |---|---|---|
 | The first launch after boot often ends quietly | WDA's process appears, then goes, `/status` never answers; a fixed 75 s wait per launch lost that much | poll `/status` every second and `processes.list` (name cut to 16 characters: `WebDriverAgentRu`; FrontBoard reports pid -1 at launch), relaunch as soon as the process has been seen and is gone |
 | A launch that stays up without serving | every relaunch returns the same pid | after 90 s up without `/status`: log the end of WDA's stderr/stdout (`files.read`), stop it through FrontBoard (`FBSSystemService terminateApplication…`) and `apps.terminate`, then relaunch (45 s cut a slow first WDA under load) |
-| After `apps.terminate` alone, relaunches start nothing | the launch answers with the killed process's pid, no WDA/XCTest process appears, 3 relaunches lost (seen twice in December 2026) | the FrontBoard terminate above (to be confirmed on the next runs) |
+| After `apps.terminate`, relaunches start nothing | the launch answers with the killed process's pid, no WDA/XCTest process appears, 3 relaunches lost; FrontBoard's own terminate leaves it holding the old pid too | wait up to 10 s for FrontBoard to report no pid; if it still holds one, restart SpringBoard (`services.kickstart com.apple.SpringBoard`, which hosts FrontBoard), unlock, relaunch (to be confirmed on real runs) |
+| WDA's stdout/stderr unreadable | `__StdOutPath`/`__StdErrPath` in `/tmp`: the sandboxed app cannot create them | put them in WDA's data container (`<data_path>/tmp`) |
 | vphoned drops the launch call itself | "closed the connection without a reply"; nothing launched | retry the launch after 3 s |
 
 ## Docker

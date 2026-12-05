@@ -56,9 +56,11 @@ new VphonedClient({ cid: Number(process.env.CID), timeoutMs: 120000 }).upload(pr
 ' "$cfg_guest" "$CONFIG" "$VPHONED_JS"
 
 # FrontBoard launch with the XCTest environment (script.eval, Objective-C bridge).
-launch_json=$(python3 -I - "$BUNDLE" "$cfg_guest" <<'EOF'
+# WDA's stdout/stderr in its own data container: the sandboxed app cannot create files in /tmp.
+wda_out="$data/tmp/wda-stdout.txt" wda_err="$data/tmp/wda-stderr.txt"
+launch_json=$(python3 -I - "$BUNDLE" "$cfg_guest" "$wda_out" "$wda_err" <<'EOF'
 import json, sys
-bundle, cfg = sys.argv[1], sys.argv[2]
+bundle, cfg, out, err = sys.argv[1:5]
 src = f'''
 ObjC.use("NSBundle").bundleWithPath_("/System/Library/PrivateFrameworks/FrontBoardServices.framework").load();
 var D = ObjC.use("NSMutableDictionary");
@@ -68,8 +70,8 @@ env.setObject_forKey_("{cfg}", "XCTestConfigurationFilePath");
 env.setObject_forKey_("8100", "USE_PORT");
 env.setObject_forKey_("1", "NSUnbufferedIO");
 var dbg = D.dictionary(); dbg.setObject_forKey_(env, "__Environment");
-dbg.setObject_forKey_("/tmp/wda-stdout.txt", "__StdOutPath");
-dbg.setObject_forKey_("/tmp/wda-stderr.txt", "__StdErrPath");
+dbg.setObject_forKey_("{out}", "__StdOutPath");
+dbg.setObject_forKey_("{err}", "__StdErrPath");
 var opts = D.dictionary(); opts.setObject_forKey_(dbg, "__DebugOptions");
 opts.setObject_forKey_(ObjC.use("NSNumber").numberWithBool_(true), "__UnlockDevice");
 // Keep the service in a variable and use it again after the request: SpringBoard checks who asked while
@@ -123,8 +125,9 @@ src = f'''
 ObjC.use("NSBundle").bundleWithPath_("/System/Library/PrivateFrameworks/FrontBoardServices.framework").load();
 var s = ObjC.use("FBSSystemService").sharedService();
 s.terminateApplication_forReason_andReport_withDescription_("{sys.argv[1]}", 5, false, "wda-up relaunch");
-sleep(2);
-print("FrontBoard pid after terminate: " + s.pidForApplication_("{sys.argv[1]}"));
+var pid = -1;
+for (var i = 0; i < 10; i++) {{ sleep(1); pid = s.pidForApplication_("{sys.argv[1]}"); if (pid <= 0) break; }}
+print("FrontBoard pid after terminate: " + pid);
 '''
 print(json.dumps({"method": "script.eval", "params": {"source": src, "timeout_ms": 20000}, "id": 12}))
 PY
@@ -136,9 +139,17 @@ for attempt in 1 2 3 4; do
   qemu_dead && { el "QEMU exited"; exit 1; }
   if [ "$stuck" = 1 ]; then
     el "WDA output before the relaunch:"
-    guest_tail /tmp/wda-stderr.txt; guest_tail /tmp/wda-stdout.txt
-    rpc "$terminate_json" 30 2>&1 | head -c 160; echo
+    guest_tail "$wda_err"; guest_tail "$wda_out"
+    tout=$(rpc "$terminate_json" 40 2>&1); echo "${tout:0:160}"
     rpc "{\"method\":\"apps.terminate\",\"params\":{\"bundle_id\":\"$BUNDLE\"},\"id\":8}" 30 2>&1 | head -c 100; echo
+    # FrontBoard still holding the app (its pid stays > 0, no such process): it lives in SpringBoard, so
+    # restart SpringBoard, which forgets it, then unlock again.
+    if printf '%s' "$tout" | grep -qE 'after terminate: [1-9]'; then
+      el "FrontBoard still holds WDA: restarting SpringBoard"
+      rpc '{"method":"services.kickstart","params":{"label":"com.apple.SpringBoard","kill":true,"force":true},"id":13}' 60 2>&1 | head -c 100; echo
+      sleep 15
+      rpc '{"method":"screen.unlock","params":{"timeout_ms":60000},"id":14}' 200 2>&1 | head -c 100; echo
+    fi
     sleep 5
   fi
   stuck=0
@@ -171,7 +182,7 @@ for attempt in 1 2 3 4; do
   done
   if [ "$seen" = 0 ]; then
     # Never seen: say what the guest runs instead, to tell a missed detection from a launch that did nothing.
-    guest_tail /tmp/wda-stderr.txt
+    guest_tail "$wda_err"
     el "WDA launch $attempt never seen ($unk unreadable process lists); related processes:"
     rpc '{"method":"processes.list","params":{},"id":9}' 30 2>/dev/null | python3 -I -c '
 import json, sys, re

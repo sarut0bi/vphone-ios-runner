@@ -99,6 +99,10 @@ patches named here live outside this repository (vphone-linux's QEMU, local bran
   switches (`vphone-asid-ng`) 419 CPU-s vs 540 without (−15 %, 3–4 runs each); time to vphoned unchanged.
 - **Where the CPU goes during a test** (60 s of `login`): vCPU threads ≈ 95 %, lavapipe ≈ 4 %, reims-vgpu and
   metal2vulkan ≈ 1.5 %. Host-side rendering is not where the time goes.
+- **WDA typing speed vs exact input** (20 characters, 8 tries each, c4d-standard-48, 1 to 6 VMs at once; the
+  same with 30 or 60 Hz display and at every load): 60 keys/s 1/8 exact (≈ 14 of 20 characters typed),
+  30 keys/s 7/8, 15 and 10 keys/s 8/8. Typing 20 characters takes 2–5 s at any of these speeds (fixed costs
+  dominate), hence 15 keys/s as the default.
 - **`login` with chunked, checked typing** (see pitfalls): 30/30 and `login-bad` 30/30, two VMs at once on the
   same host; median 52 s (66 s before).
 
