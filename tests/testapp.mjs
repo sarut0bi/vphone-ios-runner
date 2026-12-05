@@ -81,6 +81,8 @@ try {
       const created = await call('POST', '/session', { capabilities: { alwaysMatch: {
         platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:webDriverAgentUrl': WDA_URL,
         'appium:udid': 'vphone', 'appium:deviceName': 'vphone', 'appium:noReset': true, 'appium:skipLogCapture': true,
+        // WDA types 60 keys/s by default; the emulated guest drops keys at that rate (none lost at 15).
+        'appium:maxTypingFrequency': Number(process.env.TYPING_FREQUENCY || 15),
         'appium:platformVersion': process.env.IOS_VERSION || status.os?.version, 'appium:newCommandTimeout': 600,
       } } }, 600000);
       S = `/session/${created.sessionId}`;

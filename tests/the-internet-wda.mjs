@@ -52,6 +52,8 @@ if (MODE === 'appium') {
     platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:webDriverAgentUrl': WDA_URL,
     'appium:udid': process.env.UDID || 'vphone', 'appium:noReset': true, 'appium:skipLogCapture': true,
     'appium:deviceName': 'vphone', 'appium:newCommandTimeout': 600,
+    // WDA types 60 keys/s by default; the emulated guest drops keys at that rate (none lost at 15).
+    'appium:maxTypingFrequency': Number(process.env.TYPING_FREQUENCY || 15),
     // Without it the driver asks the device for its iOS version over usbmuxd: take it from WDA.
     'appium:platformVersion': process.env.IOS_VERSION || status.os?.version,
   } } }, 600000);

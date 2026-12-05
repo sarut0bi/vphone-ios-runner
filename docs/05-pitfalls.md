@@ -70,7 +70,7 @@ relaunch once after boot; forward the port with `hostfwd`.
 | Pitfall | Workaround |
 |---|---|
 | The address bar is a `TextField`: typing into "the first text field" sends a Google search | scope fields: `**/XCUIElementTypeWebView/**/XCUIElementTypeTextField` |
-| Keystrokes lost under load (WDA types 60 keys/s): `login` got "Your password is invalid" 1–3 times in 12, and 8 times in 30 when retyping whole fields | type in chunks of 4 at 30 keys/s, read the field's length after each chunk (a secure field shows `••••`), backspace and retype only a short chunk: 30/30 |
+| Keystrokes lost under load (WDA types 60 keys/s): `login` got "Your password is invalid" 1–3 times in 12, and 8 times in 30 when retyping whole fields | type in chunks of 4 at 30 keys/s, read the field's length after each chunk (a secure field shows `••••`), backspace and retype only a short chunk: 30/30. Through Appium (which ignores a per-call frequency): `appium:maxTypingFrequency` 15, no key lost at that rate. Known XCTest behaviour on slow targets (Appium's documented workaround is a lower `maxTypingFrequency`), much worse under emulation and load |
 | Tapping a field zooms Safari and the element goes stale | type without tapping (WDA focuses it); find the element again on retry |
 | Keyboard open: tapping the submit button only closes the keyboard | "Next" above the keyboard, then `/wda/keys` ending with `\n` |
 | Checkbox state read on the element found before the click | find it again after the click |

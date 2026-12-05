@@ -23,6 +23,7 @@ node the-internet-wda.mjs login,js-alerts       # a subset
 | `APPIUM_URL` | `http://127.0.0.1:4723` | Appium server (`MODE=appium`) |
 | `IOS_VERSION` | from WDA's `/status` | `appium:platformVersion` |
 | `RUN_HOST` | `vphone-linux + WebDriverAgent` | label stored in the results |
+| `TYPING_FREQUENCY` | `15` | keys per second for Appium (`appium:maxTypingFrequency`, WDA's default is 60: keys get lost on this guest) |
 | `SKIP_EXPECTED` | | comma-separated scenario ids whose failure does not fail the run (e.g. `large-dom`) |
 
 Output: `out/results.json` (session time, per-scenario and per-step times and errors) and
