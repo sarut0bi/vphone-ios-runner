@@ -35,9 +35,21 @@
    during tests, diagnostics (screenshot, syslog, WDA stderr) attached on failure, and a nightly
    20-run soak to measure the flake rate.
 7. **Faster single-thread CPUs** (TCG is bound by per-core speed): a dedicated Ryzen 7950X/9950X host.
-8. **ARM bare metal with pointer authentication** (Google Cloud C4A metal, Neoverse V2, quota granted; AWS
-   Graviton4 metal as the alternative): to try vphone-linux's KVM backend off Apple hardware. Unknowns: the
-   KVM kernel patch on a stock arm64 kernel, Apple's PAC vs QARMA, 16 KB pages.
+8. **ARM bare metal with pointer authentication** (Google Cloud `c4a-highmem-96-metal`, Axion/Neoverse V2;
+   AWS Graviton4 metal as the alternative): vphone-linux's KVM backend off Apple hardware. First try
+   (December 2026):
+   - the `linux-aurora-kvm` patch applies to a stock Linux 7.2.11 and the host boots; its KVM self-test
+     passes 26/27 (the one failure comes from the host's 4 KB pages);
+   - QEMU needs `VPHONE_TARGET_PAGE_BITS=12` on a 4 KB-page host;
+   - **iOS boots under KVM up to launchd** (GXF/SPRR emulation works on a non-Apple core), then panics:
+     "SEP/OS failed to boot at stage 1". sepOS parks itself after a panic in its `timer.c:19`;
+   - likely cause: the generic timer runs at **1 GHz** on this core (`CNTFRQ_EL0`, fixed at 1 GHz since
+     Armv8.6) against 24 MHz on Apple silicon and in the TCG model, and under KVM the guest reads the host's
+     counter, unscaled.
+
+   Next: tell XNU the real frequency (`timebase-frequency` in the device tree) and either patch sepOS's
+   check at load time (as the SPTM/TXM patches do) or trap the SEP's counter reads to show it 24 MHz
+   (`CNTHCTL_EL2`; only the SEP pays for it).
 9. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
    Linux (Asahi/Omarchy-M kernel with its patch): iOS needs Apple-specific CPU features (pointer
    authentication with Apple's keys, GXF/SPRR) that Ampere ARM servers do not have. Near-native speed, and
