@@ -25,6 +25,7 @@ node the-internet-wda.mjs login,js-alerts       # a subset
 | `IOS_VERSION` | from WDA's `/status` | `appium:platformVersion` |
 | `RUN_HOST` | `vphone-linux + WebDriverAgent` | label stored in the results |
 | `TYPING_FREQUENCY` | `15` | keys per second, both modes (`appium:maxTypingFrequency` / WDA's `frequency`; WDA's default is 60 and keys get lost on this guest) |
+| `FIRST_PAGE_TIMEOUT_MS` | `300000` | how long `home`, the first page (Safari cold), may take |
 | `SKIP_EXPECTED` | | comma-separated scenario ids whose failure does not fail the run (e.g. `large-dom`) |
 
 Output: `out/results.json` (session time, per-scenario and per-step times and errors) and

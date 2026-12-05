@@ -187,8 +187,9 @@ async function scenario(id, title, fn) {
 try {
   await scenario('home', 'Accueil : liste des exemples', async () => {
     await open('/');
-    // First page of the run: Safari may still be starting cold.
-    await see('Welcome to the-internet', 120000);
+    // First page of the run: Safari may still be starting cold. With several VMs on one host this took
+    // more than 120 s in most jobs, with CPU to spare (c4a metal, 6-12 jobs).
+    await see('Welcome to the-internet', Number(process.env.FIRST_PAGE_TIMEOUT_MS || 300000));
     for (const l of ['A/B Testing', 'Checkboxes', 'Form Authentication', 'JavaScript Alerts']) await step(`link ${l}`, () => waitFind(P.labelIs('XCUIElementTypeLink', l)));
   });
 
