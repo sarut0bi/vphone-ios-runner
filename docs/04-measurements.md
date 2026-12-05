@@ -86,7 +86,7 @@ VM (10 min at 21 MB/s from a home connection).
 caches seeded (`VPHONE_GPU_CACHE`), lavapipe from Mesa 26.0.8 (see pitfalls: 26.2.4 crashes). QEMU builds and
 patches named here live outside this repository (vphone-linux's QEMU, local branches).
 
-| Job (inside Docker, `vphone-ci-run.sh` + `wda-up.sh`) | WDA ready after job start |
+| Job (`vphone-ci-run.sh` + `wda-up.sh` on the host, no Docker) | WDA ready after job start |
 |---|---|
 | Reference VM | 141 – 152 s |
 | Slimmed VM (vphoned `trimmed` profile, Reduce Motion/Transparency) | 110 – 117 s |
@@ -101,6 +101,67 @@ patches named here live outside this repository (vphone-linux's QEMU, local bran
   metal2vulkan ≈ 1.5 %. Host-side rendering is not where the time goes.
 - **`login` with chunked, checked typing** (see pitfalls): 30/30 and `login-bad` 30/30, two VMs at once on the
   same host; median 52 s (66 s before).
+
+### Full job with the 35-scenario suite
+
+One job at a time, guest SMP=8, the suite as it was before the `login` fix (`login` then failed about 1 time in 6
+on both VMs, slimmed or not).
+
+| VM / QEMU | WDA ready | Suite | Job total | Passed |
+|---|---|---|---|---|
+| Reference VM | 149 s | 822 s | 16 min 12 s | 34/35 (`large-dom`) |
+| Slimmed VM | 113 s | 792 s | 15 min 06 s | 33/35 (+ `login`) |
+| Slimmed VM, QEMU `vphone-asid-ng` (2 runs) | 113 s | 774 – 776 s | 14 min 50 s | 33/35 (+ `login`) |
+
+The suite is ~85 % of the job and mostly waiting (page loads, the cold Safari start in `home`, timeouts):
+the slimmed VM and asid-ng take 3 – 6 % off it. Same suite inside Docker on Hetzner (2026-12-01): 27 min 54 s.
+
+### Jobs in parallel on one c4d-standard-16
+
+Slimmed VM, full suite, all jobs started together; throughput = jobs × 3600 / batch time.
+
+| Jobs × guest SMP | Batch time | Throughput | WDA ready | Failures beyond `large-dom`/`login` |
+|---|---|---|---|---|
+| 1 × 8 | ≈ 900 s | 4.0 jobs/h | 113 s | — |
+| 2 × 8 | 1 300 s | 5.5 jobs/h | 210 s / 385 s | — |
+| 3 × 5 | 1 594 s | 6.8 jobs/h | 285 – 296 s | `home` (cold Safari over its 120 s) in 2 of 3 |
+| 4 × 4 | — | 0 | 376 – 461 s | all 4: WDA closed the connection while `POST /session` started Safari |
+
+About 5 – 8 host vCPU per job; the suite's waiting is why 2 jobs on 16 vCPU still gain. Cost per job at
+on-demand price (≈ 0.78 $/h for c4d-standard-16): 0.12 – 0.14 $, whatever the machine size.
+
+### Guest display refresh (`GFX_MODES`), slimmed VM, 8 scenarios
+
+`GFX_MODES=430x932@<Hz>` (run-vphone.sh); scenarios home, checkboxes, dropdown, js-alerts, iframe,
+infinite-scroll, tables, hovers. QEMU CPU during the scenarios includes lavapipe (in-process).
+
+| Refresh | vCPU at idle (120 s) | WDA ready | 8 scenarios | QEMU CPU during them | Passed |
+|---|---|---|---|---|---|
+| 60 Hz (2 runs) | 369 / 384 CPU-s | 117 / 111 s | 264 / 271 s | 1 324 / 1 337 CPU-s | 8/8 |
+| 30 Hz | **269 (−28 %)** | 115 s | 266 s | 1 377 CPU-s | 8/8 |
+| 15 Hz | (one boot hung in APFS mount, 40 min) | 113 s | 276 s | 1 504 CPU-s | 8/8 |
+
+iOS accepts 15 and 30 Hz (screenshots fine). Lower refresh saves CPU only while the screen is still, not during
+tests.
+
+### QEMU built with PGO + LTO
+
+Same QEMU tree (asid-ng + tb-recycle + vsock-detach), built normally vs PGO + LTO with a profile of the boot only
+(iBoot to launchd). Slimmed VM, 60 Hz, same 8 scenarios, order normal, PGO, normal, PGO.
+
+| | normal (2 runs) | PGO + LTO (2 runs) |
+|---|---|---|
+| vphoned up | 67 / 61 s | 63 / 63 s |
+| vCPU at idle (120 s) | 369 / 349 CPU-s | **213 / 308** (−14 to −41 %) |
+| guestbench total | 7.25 / 7.57 s | 6.68 / — |
+| WDA ready | 117 / 116 s | failed (WDA relaunch, see pitfalls) / **104 s** |
+| 8 scenarios | 256 / 257 s | **243 s** (−5 %; `home` 52 s vs 61 – 64) |
+
+### Host tuning that changed nothing
+
+Slimmed VM, one run each, against 50 – 73 s to vphoned and 473 – 519 CPU-s idle for the untuned runs: vCPU
+threads pinned one per physical core (61 s, 490), transparent huge pages for the guest RAM (58 s, 512), guest
+SMP 6 (68 s, 530) and 12 (58 s, 538). QEMU's `VPHONE_TB_RECYCLE=1` on top of asid-ng: 442 vs 419 CPU-s idle.
 
 ### Snapshots with CRIU
 

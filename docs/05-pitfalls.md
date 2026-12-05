@@ -24,6 +24,8 @@ Grouped by layer. Each one cost at least one failed run.
 | `pkill -f pattern` inside `ssh '...'` | kills the ssh command itself (the pattern is in its own command line) | `pkill -x qemu-system-aar`, or a pid file |
 | Same Disk.img booted twice | APFS corruption (`file.locking=off`) | one disk (or overlay) per VM |
 | **Mesa 26.2.4's lavapipe (LLVM 22)**, e.g. on Google Cloud's Ubuntu 26.04 image | QEMU dies without a message right after the unlock: `llvmpipe-N: segfault` in `dmesg` | Mesa 26.0.8's `libvulkan_lvp.so` (LLVM 21) through its own ICD file and `VK_DRIVER_FILES`; keep Mesa pinned in the image |
+| Job overlay made on `Disk.img` of a reference that is itself an overlay (`Disk.qcow2`, e.g. the slimmed VM) | `SEP Panic: :sks`, vphoned never answers: the older disk boots with the reference's newer `SEPStorage` | back the job's overlay with the reference's `Disk.qcow2` when it has one (`vphone-ci-run.sh` does) |
+| A script run outside the campaign that set `VK_DRIVER_FILES` | the image's lavapipe (Mesa 26.2.4) is used again: QEMU segfaults ~2 min after boot | set `VK_DRIVER_FILES` in every entry point, not only in a parent script |
 | QEMU binary copied without its tree | `failed to find romfile "efi-virtio.rom"` | ship `qemu-bundle/usr/local/share/qemu` next to it, or `-device virtio-net-pci,romfile=` |
 | Two VMs with the same vsock CID | `vhost-vsock: unable to set guest cid: Address already in use`, QEMU exits; a job started 2 s after another one waited 30 min for vphoned | a CID per VM, or one network namespace per VM with `net.vsock.child_ns_mode=local` (Linux 7.0); `wda-up.sh` now stops at once when QEMU is gone (`QEMU_PID`) |
 
