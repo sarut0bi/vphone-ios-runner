@@ -218,9 +218,32 @@ machine in ~10 min; lavapipe from Mesa 26.0.8 arm64 (`vphone-perf/gcp/metal-setu
 IDPF); the machine boots it. `kvm-exits-test`: 26/27, the one failure assumes 16 KiB host pages. QEMU needs
 `VPHONE_TARGET_PAGE_BITS=12` on a 4 KiB-page host (else `kvm_init` asserts `TARGET_PAGE_SIZE <= host page size`).
 iOS boots under KVM to launchd, then panics: `SEP/OS failed to boot at stage 1`. The SEP vCPU sits in sepOS's
-halt loop (`wfe; b .`) after a panic at `timer.c:19`. Likely cause: `CNTFRQ_EL0` is 1 GHz on Axion (24 MHz on
+halt loop (`wfe; b .`) after a panic at `timer.c:19`. Cause: `CNTFRQ_EL0` is 1 GHz on Axion (24 MHz on
 Apple silicon and in the TCG model); under KVM the guest reads the host's counter, which cannot be rescaled.
 Not fixed yet.
+
+What assumes 24 MHz (iOS 26.6.2 23G90, read offline from the IPSW; the sepOS payload is neither encrypted
+nor compressed, and offsets are into it):
+
+- **sepOS kernel, `timer.c:19`**: `mrs x8, CNTFRQ_EL0; cmp w8, #24000000; b.ne panic` at 0x7cf4–0x7d04,
+  an exact match and the image's only `CNTFRQ_EL0` read. It is the panic seen on the metal.
+- **sepOS kernel, scheduler tick**: 240 000 ticks (`mov`/`movk` at 0x7930/0x7940, stored at 0x1d7d0), i.e.
+  10 ms at 24 MHz and 240 µs at 1 GHz. It is not fatal, but gives 41× as many timer interrupts.
+- **sepOS library** (Mach-O at 0x158000, the only one that reads `CNTVCT_EL0`): `us_to_ticks` (×24 at
+  0x1a243c), `ticks_to_us` (÷24 at 0x1a2470) and `delay_us` (×24 at 0x1a23b0). At 1 GHz every delay and
+  timeout would end 41.7× too soon. There is no other 24 MHz constant: the kernel has no other tick constant
+  that is a whole number of milliseconds, and the other ×24 multiplications are structure sizes.
+- **AP**: the IPSW's device tree (`DeviceTree.vresearch101ap`, signed) hard-codes `timebase-frequency` and
+  the other `*-frequency` properties at 24 MHz on all 32 CPU nodes, so XNU's clock under KVM runs 41.7×
+  fast.
+
+Planned fix (load-time patches, as `virt_patches.c` already does for SPTM/TXM/XNU, and only when the host's
+`CNTFRQ_EL0` is not 24 MHz):
+
+- in sepOS, about six instructions: drop the check, scale the tick, and turn ×24/÷24 into ×1000/÷1000;
+- for the AP, set `timebase-frequency` in the device tree in RAM to the host's frequency, before XNU reads it.
+
+Armv8.6 and later fix the counter at 1 GHz, so the same patch should serve every recent Arm server.
 
 **TCG, light suite** (8 scenarios: home, checkboxes, dropdown, js-alerts, iframe, infinite-scroll, tables,
 hovers), slimmed VM, SMP=8 per job, jobs started 2 s apart:
