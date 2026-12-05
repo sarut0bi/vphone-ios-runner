@@ -6,7 +6,7 @@
 #
 # Env: VPHONE_REF_VM (reference VM dir, default /data/vm), VPHONE_WORK (default /tmp/vphone-job),
 #      CID (vsock CID, unique per host, default 3), SMP (default 8), MEM (default 8G),
-#      WDA_PORT (host port for WDA, default 8100), WDA_CONFIG (default <dir of VPHONE_REF_VM>/wda.xctestconfiguration).
+#      WDA_PORT (host port for WDA, default 8100), VPHONE_QEMU_ARGS (extra QEMU options, word-split), WDA_CONFIG (default <dir of VPHONE_REF_VM>/wda.xctestconfiguration).
 # Writes $VPHONE_WORK/serial.log and $VPHONE_WORK/timings.json.
 set -euo pipefail
 VPHONE=${VPHONE:-$HOME/vphone-linux}
@@ -52,21 +52,43 @@ else
   find "$REF" -maxdepth 1 -type f ! -name Disk.img ! -name Disk.qcow2 ! -name .qemu.pid \
     -exec cp -a {} "$WORK/vm/" \;
   ln -s "$REF/Disk.img" "$WORK/vm/Disk.img"
-  qemu-img create -q -f qcow2 -F raw -b "$REF/Disk.img" "$WORK/vm/Disk.qcow2"
+  # A reference that is itself an overlay (Disk.qcow2 over Disk.img, e.g. a VM derived from another
+  # with guest changes) must be the backing file: Disk.img alone is the older disk, and booting it
+  # with the reference's newer SEPStorage makes the SEP panic (sks).
+  if [ -f "$REF/Disk.qcow2" ]; then
+    qemu-img create -q -f qcow2 -F qcow2 -b "$REF/Disk.qcow2" "$WORK/vm/Disk.qcow2"
+  else
+    qemu-img create -q -f qcow2 -F raw -b "$REF/Disk.img" "$WORK/vm/Disk.qcow2"
+  fi
 fi
 mark copy_vm
 
+# GPU shader caches: reims-vgpu keeps its translated shaders and pipeline records under
+# $HOME/.cache, Mesa (lavapipe) its compiled shaders under $XDG_CACHE_HOME. A fresh container
+# starts with none and compiles every iOS shader again on the CPU, beside the emulated vCPUs.
+# VPHONE_GPU_CACHE (default <dir of VPHONE_REF_VM>/gpu-cache, when it exists) seeds them: a copy
+# of a .cache directory from an earlier boot of the same VM with the same image.
+GPU_CACHE=${VPHONE_GPU_CACHE:-$(dirname "$REF")/gpu-cache}
+QEMU_HOME=$WORK/home
+mkdir -p "$QEMU_HOME/.cache"
+if [ -d "$GPU_CACHE" ]; then
+  cp -a "$GPU_CACHE/." "$QEMU_HOME/.cache/"
+  echo "GPU caches seeded from $GPU_CACHE ($(du -sh "$QEMU_HOME/.cache" | cut -f1))"
+fi
+mark seed_caches
+
+HOME=$QEMU_HOME XDG_CACHE_HOME=$QEMU_HOME/.cache \
 GFX=1 WINDOW=0 SMP=$SMP MEM=$MEM LP_NUM_THREADS=$(( SMP > 2 ? SMP - 2 : 1 )) \
-  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+  VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json} \
   "$VPHONE/run-vphone.sh" "$WORK/vm" \
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${WDA_PORT}-:8100" \
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${WDA_PORT}-:8100" ${VPHONE_QEMU_ARGS:-} \
   > "$WORK/serial.log" 2>&1 < /dev/null &
 qemu=$!
 stop() { kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true; }
 trap stop EXIT
 mark qemu_started
 
-VPHONE=$VPHONE "$HERE/wda-up.sh"
+VPHONE=$VPHONE QEMU_PID=$qemu WDA_PORT=$WDA_PORT "$HERE/wda-up.sh"
 mark wda_ready
 
 status=0
@@ -76,7 +98,7 @@ mark tests_done
 {
   echo "{"
   first=1
-  for k in copy_vm qemu_started wda_ready tests_done; do
+  for k in copy_vm seed_caches qemu_started wda_ready tests_done; do
     [ $first = 1 ] || echo ","
     first=0
     printf '  "%s_s": %s' "$k" "${T[$k]:-null}"
