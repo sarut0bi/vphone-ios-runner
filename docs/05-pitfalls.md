@@ -23,6 +23,9 @@ Grouped by layer. Each one cost at least one failed run.
 | `screen.unlock` default timeout (10 s) | "the Lock Screen did not dismiss in time" on a slow guest | `{"timeout_ms":60000}` |
 | `pkill -f pattern` inside `ssh '...'` | kills the ssh command itself (the pattern is in its own command line) | `pkill -x qemu-system-aar`, or a pid file |
 | Same Disk.img booted twice | APFS corruption (`file.locking=off`) | one disk (or overlay) per VM |
+| **Mesa 26.2.4's lavapipe (LLVM 22)**, e.g. on Google Cloud's Ubuntu 26.04 image | QEMU dies without a message right after the unlock: `llvmpipe-N: segfault` in `dmesg` | Mesa 26.0.8's `libvulkan_lvp.so` (LLVM 21) through its own ICD file and `VK_DRIVER_FILES`; keep Mesa pinned in the image |
+| QEMU binary copied without its tree | `failed to find romfile "efi-virtio.rom"` | ship `qemu-bundle/usr/local/share/qemu` next to it, or `-device virtio-net-pci,romfile=` |
+| Two VMs with the same vsock CID | `vhost-vsock: unable to set guest cid: Address already in use`, QEMU exits; a job started 2 s after another one waited 30 min for vphoned | a CID per VM, or one network namespace per VM with `net.vsock.child_ns_mode=local` (Linux 7.0); `wda-up.sh` now stops at once when QEMU is gone (`QEMU_PID`) |
 
 ## vphoned
 
@@ -42,6 +45,12 @@ plug-in id `…xctrunner.tests`; DDI frameworks inside the app; `get-task-allow`
 without IDE; `XCTestManagerVariant=DDI`; keep the `FBSSystemService` object alive across `sleep(6)`;
 relaunch once after boot; forward the port with `hostfwd`.
 
+| Pitfall | Symptom | Workaround (`wda-up.sh`) |
+|---|---|---|
+| The first launch after boot often ends quietly | WDA's process appears, then goes, `/status` never answers; a fixed 75 s wait per launch lost that much | poll `/status` every second and `processes.list` (name cut to 16 characters: `WebDriverAgentRu`; FrontBoard reports pid -1 at launch), relaunch as soon as the process has been seen and is gone |
+| A launch that stays up without serving | every relaunch returns the same pid | after 90 s up without `/status`: `apps.terminate`, then relaunch (45 s cut a slow first WDA under load) |
+| vphoned drops the launch call itself | "closed the connection without a reply"; nothing launched | retry the launch after 3 s |
+
 ## Docker
 
 | Pitfall | Symptom | Workaround |
@@ -58,6 +67,7 @@ relaunch once after boot; forward the port with `hostfwd`.
 | Pitfall | Workaround |
 |---|---|
 | The address bar is a `TextField`: typing into "the first text field" sends a Google search | scope fields: `**/XCUIElementTypeWebView/**/XCUIElementTypeTextField` |
+| Keystrokes lost under load (WDA types 60 keys/s): `login` got "Your password is invalid" 1–3 times in 12, and 8 times in 30 when retyping whole fields | type in chunks of 4 at 30 keys/s, read the field's length after each chunk (a secure field shows `••••`), backspace and retype only a short chunk: 30/30 |
 | Tapping a field zooms Safari and the element goes stale | type without tapping (WDA focuses it); find the element again on retry |
 | Keyboard open: tapping the submit button only closes the keyboard | "Next" above the keyboard, then `/wda/keys` ending with `\n` |
 | Checkbox state read on the element found before the click | find it again after the click |
@@ -88,3 +98,13 @@ relaunch once after boot; forward the port with `hostfwd`.
 | Shared-core limit per account | a second shared-vCPU server is refused while another exists (even powered off): use a dedicated type, delete the old one, or ask Hetzner for a higher limit |
 | Volume attaches to one server at a time | detach first (`DETACH=1`); shut the old server down cleanly so the volume is unmounted |
 | `hcloud volume describe -o format='{{.Server.Name}}'` | the field is a server id: read it from `-o json` |
+
+## Snapshots (CRIU)
+
+| Pitfall | Symptom | Workaround |
+|---|---|---|
+| vhost-vsock | CRIU cannot dump a process holding `/dev/vhost-vsock` | QEMU patch `VPHONE_VSOCK_DETACH=1`: QMP `stop` closes it, `cont` reopens it with the same CID |
+| Files the process has open | restore fails: "File …/serial.log has bad size" | save the overlay disk and the serial log with the image, put them back before each restore |
+| Guest RAM in an unlinked `/dev/shm` file | "Can't dump ghost file … increase limit" | `ghost-limit 16G` in `/etc/criu/*.conf` (Podman passes no such option) |
+| Podman `checkpoint` | fails on QEMU's disk locks and slirp's TCP sockets | `--file-locks --tcp-established`; for `restore --import --name` (a new copy), `tcp-close` in the CRIU config (crun has no `--tcp-close`) |
+

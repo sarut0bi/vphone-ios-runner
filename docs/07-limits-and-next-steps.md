@@ -10,26 +10,32 @@
   simulator. 12 vCPUs instead of 8 made it slower on a 16-vCPU shared host.
 - **Fragile spots.** The first WDA launch after boot dies; SpringBoard rejects some launch patterns;
   vphoned is deaf on about one boot in 15–20. Workarounds are in place, but iOS, Xcode or vphone-linux
-  updates may move them. Flaky scenarios seen once each: typed characters lost under load (`login`),
-  location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
+  updates may move them. Flaky scenarios seen once each: location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
   retry `location.set` until it succeeds), first Safari page load over 120 s (`home`).
 - **Licence.** Running iOS and Xcode's DDI outside Apple hardware may breach Apple's terms.
 
 ## Next steps, by expected gain
 
-1. **VM memory snapshot** taken with WDA running and Safari warm: job start from ≈ 6 min to under a minute,
-   and all fragile start-up steps happen once, when the snapshot is made. To test: whether vphone-linux's
-   devices support QEMU migration (the GPU device registers a migration blocker; try a headless config).
+1. **VM snapshot**: works with CRIU on the whole QEMU process (prototype, December 2026, see
+   measurements): restore in 2.7 s with WDA ready, instead of ≈ 2–6 min of boot. QEMU's own migration is
+   not an option (the GPU device's state lives in reims-vgpu and blocks it). Left: the vsock patch upstream,
+   storing and fetching the ≈ 11 GB image per host, a faster restore of parallel copies than Podman's
+   import, and a snapshot taken after Safari's first (cold) start.
 2. **WDA settings**: `waitForIdleTimeout=0`, `animationCoolOffTimeout=0`, a smaller snapshot depth; Reduce
    Motion in the reference VM. Often 30–50 % on this kind of suite.
-3. **Several VMs per host** (unique vsock CID, overlay and port each) and the suite split between them.
+3. **Several VMs per host** and the suite split between them (in progress). With one network namespace
+   per VM and `net.vsock.child_ns_mode=local`, every VM can keep CID 3 (verified on Linux 7.0); with CRIU,
+   every copy starts from the same snapshot. CPU is the limit: 4 VMs on 16 vCPU saturate the host.
 4. **Warm Safari up** in `wda-up.sh` before the suite (the cold first page load exceeded 120 s once).
 5. **A narrow seccomp profile** (Docker's default + `AF_VSOCK`) instead of `unconfined`.
-6. **Probes instead of fixed delays** in `wda-up.sh` (watch WDA's pid, relaunch as soon as it dies), a
-   watchdog during tests, diagnostics (screenshot, syslog, WDA stderr) attached on failure, and a nightly
+6. ~~Probes instead of fixed delays in `wda-up.sh`~~ (done, December 2026); still to do: a watchdog
+   during tests, diagnostics (screenshot, syslog, WDA stderr) attached on failure, and a nightly
    20-run soak to measure the flake rate.
 7. **Faster single-thread CPUs** (TCG is bound by per-core speed): a dedicated Ryzen 7950X/9950X host.
-8. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
+8. **ARM bare metal with pointer authentication** (Google Cloud C4A metal, Neoverse V2, quota granted; AWS
+   Graviton4 metal as the alternative): to try vphone-linux's KVM backend off Apple hardware. Unknowns: the
+   KVM kernel patch on a stock arm64 kernel, Apple's PAC vs QARMA, 16 KB pages.
+9. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
    Linux (Asahi/Omarchy-M kernel with its patch): iOS needs Apple-specific CPU features (pointer
    authentication with Apple's keys, GXF/SPRR) that Ampere ARM servers do not have. Near-native speed, and
    on Apple hardware. ARM cloud servers without those features would still use TCG; they are only

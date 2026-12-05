@@ -79,3 +79,40 @@ VM (10 min at 21 MB/s from a home connection).
 - Laptop (4 threads): `/v1/health` 44 s, screenshot 58–73 s, `apps.launch` 231 s: too slow for UI tests.
 - Home-made driver on CPX62 (before the real WDA): native app test 85 s (session 27 s, find 3–15 s, click
   and type < 0.5 s); 7 the-internet scenarios in ≈ 200 s.
+
+## Google Cloud c4d-standard-16 (December 2026)
+
+16 vCPU AMD EPYC 9B45 (Turin), 60 GB, billed per second, Ubuntu 26.04; guest SMP=8 unless stated, GPU shader
+caches seeded (`VPHONE_GPU_CACHE`), lavapipe from Mesa 26.0.8 (see pitfalls: 26.2.4 crashes). QEMU builds and
+patches named here live outside this repository (vphone-linux's QEMU, local branches).
+
+| Job (inside Docker, `vphone-ci-run.sh` + `wda-up.sh`) | WDA ready after job start |
+|---|---|
+| Reference VM | 141 – 152 s |
+| Slimmed VM (vphoned `trimmed` profile, Reduce Motion/Transparency) | 110 – 117 s |
+| Reference VM, GPU caches empty | 144 – 153 s |
+| Slimmed VM, GPU caches empty | 117 – 125 s |
+| 2 jobs at once (SMP=8 each) | 209 – 216 s |
+| 4 jobs at once (SMP=4 each, load 17) | 376 – 461 s; then all 4 lost the WDA connection while Safari started cold |
+
+- **vCPU time at idle** (120 s, slimmed VM): QEMU with ASID-tagged TLB entries kept across address-space
+  switches (`vphone-asid-ng`) 419 CPU-s vs 540 without (−15 %, 3–4 runs each); time to vphoned unchanged.
+- **Where the CPU goes during a test** (60 s of `login`): vCPU threads ≈ 95 %, lavapipe ≈ 4 %, reims-vgpu and
+  metal2vulkan ≈ 1.5 %. Host-side rendering is not where the time goes.
+- **`login` with chunked, checked typing** (see pitfalls): 30/30 and `login-bad` 30/30, two VMs at once on the
+  same host; median 52 s (66 s before).
+
+### Snapshots with CRIU
+
+The whole QEMU process (TCG and lavapipe keep all state in memory) checkpointed with CRIU once WDA is ready,
+then restored. Needs QEMU to release `/dev/vhost-vsock` while the VM is stopped (`VPHONE_VSOCK_DETACH=1`, a
+local patch, not in vphone-linux yet).
+
+| Step | Time |
+|---|---|
+| Boot to WDA ready (once) | 141 – 150 s |
+| QMP `stop` + `criu dump` | 8 – 10 s, image ≈ 11 GB (guest RAM included) |
+| `criu restore` + QMP `cont` | **2.7 s**, WDA answers at once, vphoned too |
+| Same image restored 3 times | the-internet scenarios pass each time |
+| Podman: `container checkpoint --export`, then `restore --import` twice in parallel | both copies run with the same vsock CID 3 (one network namespace each, `net.vsock.child_ns_mode=local`); the import unpacks 11 GB per copy: 48 – 61 s |
+
