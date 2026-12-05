@@ -12,6 +12,9 @@
   vphoned is deaf on about one boot in 15–20. Workarounds are in place, but iOS, Xcode or vphone-linux
   updates may move them. Flaky scenarios seen once each: location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
   retry `location.set` until it succeeds), first Safari page load over 120 s (`home`).
+- **Third-party app suite not run yet.** `tests/my-demo-app.mjs` (Sauce Labs' My Demo App, 15 scenarios) was
+  written from the app's source without a VM; its keyboard handling (the app's Login and To Payment
+  buttons sit under the keyboard) and the selectors marked `unverified:` are to be checked on a first run.
 - **Licence.** Running iOS and Xcode's DDI outside Apple hardware may breach Apple's terms.
 
 ## Next steps, by expected gain
