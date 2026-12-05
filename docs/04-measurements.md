@@ -195,7 +195,7 @@ guest SMP=8 per job unless stated.
 | 1 job alone, 60 Hz | 1/8 exact | 7/8 | 8/8 | 8/8 |
 | 1 job alone, 30 Hz | 1/8 | 7/8 | 8/8 | 8/8 |
 | 3 or 6 jobs typing together | 0/24 · 0/16 | 18/24 · 16/16 | 24/24 · 16/16 | all |
-| 6 jobs, the others running the full suite | 0/48 | 4/48 | **48/48** | 48/48 |
+| 6 jobs, the others running the full suite | 0/48 | 5/48 | **48/48** | 48/48 |
 
 The guest drops keys at WDA's default speed even alone; 15 keys/s never dropped one, under any load. 30 Hz
 changes nothing. A 20-character call takes 2 – 5 s whatever the speed (fixed costs dominate).
