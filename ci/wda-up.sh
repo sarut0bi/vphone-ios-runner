@@ -106,12 +106,38 @@ print("up" if up else "down")' "${1:-}"
 # a boot can take a while to serve (up to ~50 s seen under load), hence 90 s; a seen process is bounded by
 # WDA_STUCK_S rather than WDA_ATTEMPT_S. Relaunches after a quiet end or a lost call terminate nothing.
 # When vphoned drops the launch call itself, the launch is retried after a few seconds instead of waiting.
+# The end of a guest file (WDA's stdout/stderr, set in the launch's __DebugOptions) into the job's log.
+guest_tail() {
+  local size
+  size=$(rpc "{\"method\":\"files.read\",\"params\":{\"path\":\"$1\",\"limit\":1},\"id\":10}" 30 2>/dev/null |
+    python3 -I -c 'import json,sys; print(json.load(sys.stdin)["result"]["size"])' 2>/dev/null) || { echo "  $1: unreadable"; return; }
+  rpc "{\"method\":\"files.read\",\"params\":{\"path\":\"$1\",\"binary\":true,\"offset\":$(( size > 3000 ? size - 3000 : 0 )),\"limit\":3000},\"id\":11}" 30 2>/dev/null |
+    python3 -I -c 'import base64,json,sys; sys.stdout.write(base64.b64decode(json.load(sys.stdin)["result"]["content"]).decode("utf-8","replace"))' 2>/dev/null |
+    tail -n 15 | sed "s|^|  $(basename "$1"): |"
+}
+# Stopping WDA: through FrontBoard first, which otherwise keeps the killed app as running and answers the
+# next launch with the old pid and nothing started (seen after apps.terminate alone), then apps.terminate.
+terminate_json=$(python3 -I - "$BUNDLE" <<'PY'
+import json, sys
+src = f'''
+ObjC.use("NSBundle").bundleWithPath_("/System/Library/PrivateFrameworks/FrontBoardServices.framework").load();
+var s = ObjC.use("FBSSystemService").sharedService();
+s.terminateApplication_forReason_andReport_withDescription_("{sys.argv[1]}", 5, false, "wda-up relaunch");
+sleep(2);
+print("FrontBoard pid after terminate: " + s.pidForApplication_("{sys.argv[1]}"));
+'''
+print(json.dumps({"method": "script.eval", "params": {"source": src, "timeout_ms": 20000}, "id": 12}))
+PY
+)
 WDA_ATTEMPT_S=${WDA_ATTEMPT_S:-75}
 WDA_STUCK_S=${WDA_STUCK_S:-90}
 stuck=0
 for attempt in 1 2 3 4; do
   qemu_dead && { el "QEMU exited"; exit 1; }
   if [ "$stuck" = 1 ]; then
+    el "WDA output before the relaunch:"
+    guest_tail /tmp/wda-stderr.txt; guest_tail /tmp/wda-stdout.txt
+    rpc "$terminate_json" 30 2>&1 | head -c 160; echo
     rpc "{\"method\":\"apps.terminate\",\"params\":{\"bundle_id\":\"$BUNDLE\"},\"id\":8}" 30 2>&1 | head -c 100; echo
     sleep 5
   fi
@@ -145,6 +171,7 @@ for attempt in 1 2 3 4; do
   done
   if [ "$seen" = 0 ]; then
     # Never seen: say what the guest runs instead, to tell a missed detection from a launch that did nothing.
+    guest_tail /tmp/wda-stderr.txt
     el "WDA launch $attempt never seen ($unk unreadable process lists); related processes:"
     rpc '{"method":"processes.list","params":{},"id":9}' 30 2>/dev/null | python3 -I -c '
 import json, sys, re
