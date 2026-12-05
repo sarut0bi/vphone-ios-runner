@@ -9,6 +9,8 @@
 // Writes out/results.json and one screenshot per scenario.
 
 import { writeFile, mkdir } from 'node:fs/promises';
+// Node's own fetch gives up after 300 s without response headers; WDA can take longer (see http.mjs).
+import { httpFetch as fetch } from './http.mjs';
 
 const MODE = process.env.MODE || 'wda';
 const WDA_URL = process.env.WDA_URL || 'http://127.0.0.1:8100';
