@@ -334,7 +334,8 @@ try {
       const part = s.slice(done, done + CHUNK);
       let ok = false;
       for (let t = 1; t <= TRIES && !ok; t++) {
-        await type(id, part, [30, 10, 5][Math.min(t, 3) - 1]);   // keys per second (WDA; Appium ignores it)
+        // keys per second (WDA; through Appium the session's maxTypingFrequency applies): TYPING_FREQUENCY, then slower
+        await type(id, part, [Number(process.env.TYPING_FREQUENCY || 15), 10, 5][Math.min(t, 3) - 1]);
         const v = await read(id);
         if (good(v, done + part.length)) { ok = true; break; }
         retries++;
