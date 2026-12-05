@@ -112,6 +112,7 @@ relaunch once after boot; forward the port with `hostfwd`.
 
 | Pitfall | Symptom | Workaround |
 |---|---|---|
+| vhost-vsock after a host reboot | QEMU exits at once: `failed to open vhost device: Permission denied` | `sudo modprobe vhost_vsock; sudo chmod 666 /dev/vhost-vsock` (or a udev rule) at every host boot |
 | vhost-vsock | CRIU cannot dump a process holding `/dev/vhost-vsock` | QEMU patch `VPHONE_VSOCK_DETACH=1`: QMP `stop` closes it, `cont` reopens it with the same CID |
 | Files the process has open | restore fails: "File …/serial.log has bad size" | save the overlay disk and the serial log with the image, put them back before each restore |
 | Guest RAM in an unlinked `/dev/shm` file | "Can't dump ghost file … increase limit" | `ghost-limit 16G` in `/etc/criu/*.conf` (Podman passes no such option) |

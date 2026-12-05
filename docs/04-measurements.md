@@ -208,6 +208,7 @@ changes nothing. A 20-character call takes 2 – 5 s whatever the speed (fixed c
 | 6 × 8 | 228 – 243 s | 1/6 | — |
 | 9 × 8 (72 vCPU on 48) | 620 – 696 s | **5/9** | over the limit |
 | 6 × 8, full 35-scenario suite | 233 – 389 s | 0/6 | 3 jobs 34/35 (suite 741 – 788 s, as fast as alone); 3 lost `POST /session` at exactly 300 s (Node fetch's header limit, since fixed by `tests/http.mjs`) |
+| 6 × 8, native test app (install + `tests/testapp.mjs`, all 6 running the app together) | 234 – 253 s | 0/6 | **6/6 jobs 11/11**: install 9 – 11 s, app 56.7 – 58.8 s (43 – 47 s alone on 2026-12-01), job 321 – 331 s |
 
 ## Google Cloud c4a-highmem-96-metal (Axion, Neoverse V2, bare metal, December 2026)
 

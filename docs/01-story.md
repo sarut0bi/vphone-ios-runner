@@ -106,4 +106,5 @@ after use. Numbers in [04-measurements.md](04-measurements.md), traps in [05-pit
   sweet spot (50.4 jobs/h), 15 collapses. Safari's cold first page gets 300 s (`FIRST_PAGE_TIMEOUT_MS`).
 - **KVM on Arm bare metal** (Axion): iOS boots to launchd, then sepOS panics because the counter runs at
   1 GHz instead of 24 MHz. What assumes 24 MHz is mapped; the load-time patches are next.
+- **Native test app** re-validated on the new stack: 6 jobs at once on a c4d-standard-48, all 11/11.
 - **My Demo App** (Sauce Labs) suite written, 15 native scenarios, not run yet.

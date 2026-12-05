@@ -12,8 +12,6 @@
   vphoned is deaf on about one boot in 15–20. Workarounds are in place, but iOS, Xcode or vphone-linux
   updates may move them. Flaky scenarios seen once each: location simulation not ready at start-up so no geolocation prompt (`geolocation`; `wda-up.sh` should
   retry `location.set` until it succeeds), first Safari page load over 120 s (`home`; now 300 s, `FIRST_PAGE_TIMEOUT_MS`).
-- **Native app not re-validated** on the December 2026 stack (PGO QEMU, slimmed VM, 30 Hz, wda-up v7,
-  15 keys/s): `tests/testapp.mjs` last passed 11/11 on 2026-12-01.
 - **Slow hosts.** On a 4-thread laptop WDA dies within seconds of each relaunch, even with
   `WDA_WATCHDOG_SCALE=40` and `WDA_LAUNCH_SCRIPT_MS=150000`: 8 fast threads remain the minimum.
 - **Third-party app suite not run yet.** `tests/my-demo-app.mjs` (Sauce Labs' My Demo App, 15 scenarios) was
