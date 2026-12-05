@@ -55,7 +55,7 @@ relaunch once after boot; forward the port with `hostfwd`.
 | WDA's stdout/stderr unreadable | `__StdOutPath`/`__StdErrPath` in `/tmp`: the sandboxed app cannot create them | put them in WDA's data container (`<data_path>/tmp`) |
 | vphoned drops the launch call itself | "closed the connection without a reply"; nothing launched | retry the launch after 3 s |
 | Slow host (4-thread laptop): the launch script runs past vphoned's limit | "The script did not finish within 40 seconds", every launch fails | `WDA_LAUNCH_SCRIPT_MS` (default 40000; 150000 there) |
-| Slow host: every relaunch gets a new pid that is gone within 3 s, nothing written to WDA's stderr (4-thread laptop) | probably FrontBoard's launch watchdog (~15 s to the first frame) | `wda-up.sh` prints the reason from WDA's newest crash report (`logs.crashes`/`logs.crash`) when a launch ends; `WDA_WATCHDOG_SCALE=40` sets `FBLaunchWatchdogScale` and restarts SpringBoard first (vphone-linux TROUBLESHOOTING.md) |
+| Slow host: every relaunch gets a new pid that is gone within 3 s, nothing written to WDA's stderr (4-thread laptop) | probably FrontBoard's launch watchdog (~15 s to the first frame) | `wda-up.sh` prints the reason from WDA's newest crash report (`logs.crashes`/`logs.crash`) when a launch ends; `WDA_WATCHDOG_SCALE=40` sets `FBLaunchWatchdogScale` and restarts SpringBoard first (vphone-linux TROUBLESHOOTING.md). Tried on the laptop: the first WDA lived 89 s instead of 57, relaunches still vanished and no new crash report was written; the laptop is simply too slow for WDA |
 | Slow host: the Lock Screen takes more than 60 s to go | `screen.unlock`: "the Lock Screen did not dismiss in time" | `wda-up.sh` tries the unlock up to 3 times |
 
 ## Docker

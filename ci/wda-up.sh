@@ -170,10 +170,12 @@ try:
 except Exception:
     sys.exit()
 txt = txt.encode().decode("unicode_escape", "replace")
-keys = ("watchdog", "0x8badf00d", "termination", "exception", "signal", "reason", "abort")
-hits = [l.strip()[:200] for l in txt.splitlines() if any(k in l.lower() for k in keys)]
-print("\n".join("  crash: " + h for h in hits[:8]) or "  crash report without a reason line")' 
-    echo "  ($path)"
+keys = ("watchdog", "8badf00d", "termination reason", "exception type", "\"termination\"", "\"exception\"")
+hits = [l.strip()[:220] for l in txt.splitlines()
+        if any(k in l.lower() for k in keys) and "procname" not in l]
+print("\n".join("  crash: " + h for h in hits[:4]) or "  crash report without a reason line")' 
+    # Report names carry the guest's date: one from an earlier day is not about this job.
+    case $path in *"$(date -u +%Y-%m-%d)"*) echo "  ($path)" ;; *) echo "  ($path: an older report, not from this job)" ;; esac
   }
 }
 WDA_ATTEMPT_S=${WDA_ATTEMPT_S:-75}
