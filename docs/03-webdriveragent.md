@@ -90,3 +90,10 @@ installation_proxy over usbmuxd), an explicit `appium:platformVersion` (otherwis
 usbmuxd), `appium:skipLogCapture: true`. Safari: `mobile: launchApp` with `com.apple.mobilesafari`.
 Web contexts (`/contexts`, CSS selectors, `executeScript`) do not work: they need the Web Inspector over
 usbmuxd.
+
+**Typing speed: 15 keys per second by default.** WDA types 60 keys/s unless told otherwise, and the emulated
+guest drops keys at that rate (more under load). Set `appium:maxTypingFrequency: 15` in the session (no key
+lost at 15); without Appium, pass `frequency: 15` in `POST /element/{id}/value`, or the
+`maxTypingFrequency` setting. Check the field's value after typing anyway: on a heavily loaded host keys can
+still go missing. The tests do both (`TYPING_FREQUENCY`, chunked and checked typing; see
+[05-pitfalls.md](05-pitfalls.md)).
