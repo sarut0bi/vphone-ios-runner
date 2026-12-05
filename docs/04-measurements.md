@@ -181,3 +181,58 @@ local patch, not in vphone-linux yet).
 | Same image restored 3 times | the-internet scenarios pass each time |
 | Podman: `container checkpoint --export`, then `restore --import` twice in parallel | both copies run with the same vsock CID 3 (one network namespace each, `net.vsock.child_ns_mode=local`); the import unpacks 11 GB per copy: 48 – 61 s |
 
+
+## Google Cloud c4d-standard-48 (December 2026)
+
+48 vCPU AMD EPYC Turin, 182 GB. Slimmed VM, QEMU built with PGO + LTO, `GFX_MODES=430x932@30`, wda-up v6/v7,
+guest SMP=8 per job unless stated.
+
+**Typing as a responsiveness probe** (`type-bench.mjs`: 20 characters typed 8 times in one WDA call at a given
+`frequency`, read back, no retry; Safari text field):
+
+| Load | 60 keys/s | 30 keys/s | 15 keys/s | 10 keys/s |
+|---|---|---|---|---|
+| 1 job alone, 60 Hz | 1/8 exact | 7/8 | 8/8 | 8/8 |
+| 1 job alone, 30 Hz | 1/8 | 7/8 | 8/8 | 8/8 |
+| 3 or 6 jobs typing together | 0/24 · 0/16 | 18/24 · 16/16 | 24/24 · 16/16 | all |
+| 6 jobs, the others running the full suite | 0/48 | 4/48 | **48/48** | 48/48 |
+
+The guest drops keys at WDA's default speed even alone; 15 keys/s never dropped one, under any load. 30 Hz
+changes nothing. A 20-character call takes 2 – 5 s whatever the speed (fixed costs dominate).
+
+**Jobs in parallel:**
+
+| Jobs × SMP | WDA ready | WDA failures | Outcome |
+|---|---|---|---|
+| 3 × 8 | 146 – 211 s | 0/3 | — |
+| 6 × 8 | 228 – 243 s | 1/6 | — |
+| 9 × 8 (72 vCPU on 48) | 620 – 696 s | **5/9** | over the limit |
+| 6 × 8, full 35-scenario suite | 233 – 389 s | 0/6 | 3 jobs 34/35 (suite 741 – 788 s, as fast as alone); 3 lost `POST /session` at exactly 300 s (Node fetch's header limit, since fixed by `tests/http.mjs`) |
+
+## Google Cloud c4a-highmem-96-metal (Axion, Neoverse V2, bare metal, December 2026)
+
+96 cores, 743 GB, Ubuntu 26.04 arm64, ~5.7 $/h. vphone-linux main (QEMU submodule `vphone-kvm`) built on the
+machine in ~10 min; lavapipe from Mesa 26.0.8 arm64 (`vphone-perf/gcp/metal-setup.sh`).
+
+**KVM.** The `linux-aurora-kvm` patch applies with no conflict to Linux 7.2.11 and builds (Ubuntu's GCP config +
+IDPF); the machine boots it. `kvm-exits-test`: 26/27, the one failure assumes 16 KiB host pages. QEMU needs
+`VPHONE_TARGET_PAGE_BITS=12` on a 4 KiB-page host (else `kvm_init` asserts `TARGET_PAGE_SIZE <= host page size`).
+iOS boots under KVM to launchd, then panics: `SEP/OS failed to boot at stage 1`. The SEP vCPU sits in sepOS's
+halt loop (`wfe; b .`) after a panic at `timer.c:19`. Likely cause: `CNTFRQ_EL0` is 1 GHz on Axion (24 MHz on
+Apple silicon and in the TCG model); under KVM the guest reads the host's counter, which cannot be rescaled.
+Not fixed yet.
+
+**TCG, light suite** (8 scenarios: home, checkboxes, dropdown, js-alerts, iframe, infinite-scroll, tables,
+hovers), slimmed VM, SMP=8 per job, jobs started 2 s apart:
+
+| Jobs | WDA ready | 8 scenarios | WDA up | Throughput | Load (96 cores) |
+|---|---|---|---|---|---|
+| 1 | 163 s | 402 s | 1/1 | 6.4 jobs/h | ~7 |
+| 6 | 187 – 199 s | 446 – 514 s | 5/6 | 30.6 jobs/h | ~20 |
+| 9 | 194 – 206 s | 461 – 670 s | 8/9 | 36.9 jobs/h | ~28 |
+| **12** | 273 – 373 s | 474 – 542 s | **12/12** | **50.4 jobs/h** | ~53 |
+| 15 | 616 – 735 s | 474 – 534 s | **9/15** | 43.1 jobs/h | ~62 |
+
+12 jobs per machine is the reasonable maximum in TCG; at 15 WDA start-up collapses. `home` (the cold Safari
+start, 120 s limit) fails in most jobs as soon as several run together, with CPU to spare: a test limit, not
+a capacity one. One core of Axion emulates ~30 % slower than one of Turin (WDA ready 152 – 163 s vs ~110 s).
