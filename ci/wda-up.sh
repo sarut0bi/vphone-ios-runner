@@ -39,7 +39,11 @@ until health 2>/dev/null | grep -q '"status"'; do
 done
 el "vphoned up"
 
-rpc '{"method":"screen.unlock","params":{"timeout_ms":60000},"id":1}' 200 | head -c 100; echo
+# On a slow host the Lock Screen can take more than the 60 s allowed: try again (it costs nothing when unlocked).
+for try in 1 2 3; do
+  u=$(rpc '{"method":"screen.unlock","params":{"timeout_ms":60000},"id":1}' 200 2>&1); echo "${u:0:100}"
+  case $u in *'"error"'*) [ "$try" -lt 3 ] && el "unlock not done, again" ;; *) break ;; esac
+done
 el "unlocked"
 rpc '{"method":"services.load","params":{"paths":["/var/jb/Developer/LaunchDaemons/com.apple.dt.testmanagerd.plist"],"override":true},"id":2}' | head -c 100; echo
 el "testmanagerd loaded"
@@ -58,7 +62,9 @@ new VphonedClient({ cid: Number(process.env.CID), timeoutMs: 120000 }).upload(pr
 # FrontBoard launch with the XCTest environment (script.eval, Objective-C bridge).
 # WDA's stdout/stderr in its own data container: the sandboxed app cannot create files in /tmp.
 wda_out="$data/tmp/wda-stdout.txt" wda_err="$data/tmp/wda-stderr.txt"
-launch_json=$(python3 -I - "$BUNDLE" "$cfg_guest" "$wda_out" "$wda_err" <<'EOF'
+# WDA_LAUNCH_SCRIPT_MS: vphoned stops the launch script after this (it sleeps 6 s and calls FrontBoard; a
+# 4-thread laptop needed more than 40 s).
+launch_json=$(python3 -I - "$BUNDLE" "$cfg_guest" "$wda_out" "$wda_err" "${WDA_LAUNCH_SCRIPT_MS:-40000}" <<'EOF'
 import json, sys
 bundle, cfg, out, err = sys.argv[1:5]
 src = f'''
@@ -82,7 +88,7 @@ s.openApplication_options_withResult_("{bundle}", opts, null);
 sleep(6);
 print("launch requested, pid " + s.pidForApplication_("{bundle}"));
 '''
-print(json.dumps({"method": "script.eval", "params": {"source": src, "timeout_ms": 40000}, "id": 6}))
+print(json.dumps({"method": "script.eval", "params": {"source": src, "timeout_ms": int(sys.argv[5])}, "id": 6}))
 EOF
 )
 # WDA's process in the guest: prints "up", "down", or "?" when vphoned's list did not come back whole.
@@ -153,7 +159,7 @@ for attempt in 1 2 3 4; do
     sleep 5
   fi
   stuck=0
-  out=$(rpc "$launch_json" 2>&1)
+  out=$(rpc "$launch_json" $(( ${WDA_LAUNCH_SCRIPT_MS:-40000} / 1000 + 30 )) 2>&1)
   echo "${out:0:100}"
   case $out in
     *"launch requested"*) ;;

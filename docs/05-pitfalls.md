@@ -54,6 +54,8 @@ relaunch once after boot; forward the port with `hostfwd`.
 | After `apps.terminate`, relaunches start nothing | the launch answers with the killed process's pid, no WDA/XCTest process appears, 3 relaunches lost; FrontBoard's own terminate leaves it holding the old pid too | wait up to 10 s for FrontBoard to report no pid; if it still holds one, restart SpringBoard (`services.kickstart com.apple.SpringBoard`, which hosts FrontBoard), unlock, relaunch (to be confirmed on real runs) |
 | WDA's stdout/stderr unreadable | `__StdOutPath`/`__StdErrPath` in `/tmp`: the sandboxed app cannot create them | put them in WDA's data container (`<data_path>/tmp`) |
 | vphoned drops the launch call itself | "closed the connection without a reply"; nothing launched | retry the launch after 3 s |
+| Slow host (4-thread laptop): the launch script runs past vphoned's limit | "The script did not finish within 40 seconds", every launch fails | `WDA_LAUNCH_SCRIPT_MS` (default 40000; 150000 there) |
+| Slow host: the Lock Screen takes more than 60 s to go | `screen.unlock`: "the Lock Screen did not dismiss in time" | `wda-up.sh` tries the unlock up to 3 times |
 
 ## Docker
 
