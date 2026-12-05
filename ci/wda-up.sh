@@ -47,6 +47,19 @@ done
 el "unlocked"
 rpc '{"method":"services.load","params":{"paths":["/var/jb/Developer/LaunchDaemons/com.apple.dt.testmanagerd.plist"],"override":true},"id":2}' | head -c 100; echo
 el "testmanagerd loaded"
+# WDA_WATCHDOG_SCALE (slow hosts): FrontBoard kills an app that has not drawn its first frame in ~15 s
+# ("scene-create watchdog transgression", 0x8badf00d); it multiplies that limit by this SpringBoard default,
+# read when SpringBoard starts (vphone-linux docs/TROUBLESHOOTING.md). Unset: nothing changes.
+if [ -n "${WDA_WATCHDOG_SCALE:-}" ]; then
+  rpc "{\"method\":\"settings.set\",\"params\":{\"domain\":\"com.apple.springboard\",\"key\":\"FBLaunchWatchdogScale\",\"value\":$WDA_WATCHDOG_SCALE,\"type\":\"float\"},\"id\":15}" | head -c 100; echo
+  rpc '{"method":"services.kickstart","params":{"label":"com.apple.SpringBoard","kill":true,"force":true},"id":16}' 60 | head -c 100; echo
+  sleep 15
+  for try in 1 2 3; do
+    u=$(rpc '{"method":"screen.unlock","params":{"timeout_ms":60000},"id":17}' 200 2>&1); echo "${u:0:100}"
+    case $u in *'"error"'*) ;; *) break ;; esac
+  done
+  el "launch watchdog scale $WDA_WATCHDOG_SCALE, SpringBoard restarted"
+fi
 rpc '{"method":"location.services","params":{"enabled":true},"id":3}' | head -c 80; echo
 rpc '{"method":"location.set","params":{"latitude":48.8584,"longitude":2.2945},"id":4}' | head -c 80; echo
 el "location simulated"
@@ -138,6 +151,31 @@ print("FrontBoard pid after terminate: " + pid);
 print(json.dumps({"method": "script.eval", "params": {"source": src, "timeout_ms": 20000}, "id": 12}))
 PY
 )
+# Why WDA's last process ended, from iOS's newest crash report for it (a watchdog kill, an exception...).
+wda_crash() {
+  rpc "{\"method\":\"logs.crashes\",\"params\":{\"bundle_id\":\"$BUNDLE\"},\"id\":18}" 30 2>/dev/null | python3 -I -c '
+import json, re, sys
+try:
+    r = json.load(sys.stdin)["result"]
+except Exception:
+    sys.exit()
+paths = sorted(set(re.findall(r"/[^\"\s]+\.(?:ips|crash)", json.dumps(r))))
+print(paths[-1] if paths else "")' | {
+    read -r path
+    [ -n "$path" ] || { echo "  no crash report for WDA"; return; }
+    rpc "{\"method\":\"logs.crash\",\"params\":{\"path\":\"$path\"},\"id\":19}" 60 2>/dev/null | python3 -I -c '
+import json, sys
+try:
+    txt = json.dumps(json.load(sys.stdin)["result"])
+except Exception:
+    sys.exit()
+txt = txt.encode().decode("unicode_escape", "replace")
+keys = ("watchdog", "0x8badf00d", "termination", "exception", "signal", "reason", "abort")
+hits = [l.strip()[:200] for l in txt.splitlines() if any(k in l.lower() for k in keys)]
+print("\n".join("  crash: " + h for h in hits[:8]) or "  crash report without a reason line")' 
+    echo "  ($path)"
+  }
+}
 WDA_ATTEMPT_S=${WDA_ATTEMPT_S:-75}
 WDA_STUCK_S=${WDA_STUCK_S:-90}
 stuck=0
@@ -179,7 +217,7 @@ for attempt in 1 2 3 4; do
       case $(wda_proc "$pid") in
         up) [ "$seen" = 1 ] || { el "WDA process up"; tup=$(date +%s); }; seen=1
             if [ $(( $(date +%s) - tup )) -ge "$WDA_STUCK_S" ]; then el "WDA up ${WDA_STUCK_S}s without /status"; stuck=1; break; fi ;;
-        down) if [ "$seen" = 1 ]; then el "WDA launch $attempt ended quietly"; break; fi ;;
+        down) if [ "$seen" = 1 ]; then el "WDA launch $attempt ended quietly"; wda_crash; break; fi ;;
         *) unk=$(( unk + 1 )) ;;
       esac
     fi
@@ -188,7 +226,7 @@ for attempt in 1 2 3 4; do
   done
   if [ "$seen" = 0 ]; then
     # Never seen: say what the guest runs instead, to tell a missed detection from a launch that did nothing.
-    guest_tail "$wda_err"
+    guest_tail "$wda_err"; wda_crash
     el "WDA launch $attempt never seen ($unk unreadable process lists); related processes:"
     rpc '{"method":"processes.list","params":{},"id":9}' 30 2>/dev/null | python3 -I -c '
 import json, sys, re
