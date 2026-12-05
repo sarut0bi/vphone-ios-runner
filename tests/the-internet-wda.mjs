@@ -311,18 +311,62 @@ try {
     await step('result page', () => waitFind(`${P.text('Internal Server Error')} OR ${P.text("e-mail's been sent")}`, { timeoutMs: 30000 }));
   });
 
+  // Types into a field, reads its value back and, on a mismatch, clears it and types again (3 tries).
+  // Keystrokes do get lost now and then. A secure field reads back masked ("••••"): only its length counts.
+  // Under load the guest drops keystrokes (measured: 1 to 13 of 20 lost, so retyping a whole field fails
+  // again). Type in chunks of 4 and read the field's length after each: a short chunk is backspaced to the
+  // last good length and retyped slower, so a lost key costs one chunk. A secure field shows only its length
+  // ("••••"), which is all this needs; a plain field is also checked character by character.
+  async function typeChecked(label, chain, s, secure = false) {
+    const CHUNK = 4, TRIES = 5, RESTARTS = 3;
+    const read = async (id) => String((await attr(id, 'value')) ?? '');
+    const len = (v) => [...v].length;
+    // A secure field only tells its length; a plain one is compared too.
+    const good = (v, n) => len(v) === n && (secure || v === s.slice(0, n));
+    const type = (id, text, frequency) =>
+      wda('POST', `${S}/element/${id}/value`, { value: [...text], text, ...(MODE !== 'appium' && { frequency }) });
+    const id = await step(`find ${label}`, () => waitFind(chain, { using: 'class chain' }));
+    await wda('POST', `${S}/element/${id}/clear`, {});
+    let done = 0, retries = 0, restarts = 0;
+    while (done < s.length) {
+      const part = s.slice(done, done + CHUNK);
+      let ok = false;
+      for (let t = 1; t <= TRIES && !ok; t++) {
+        await type(id, part, [30, 10, 5][Math.min(t, 3) - 1]);   // keys per second (WDA; Appium ignores it)
+        const v = await read(id);
+        if (good(v, done + part.length)) { ok = true; break; }
+        retries++;
+        // Back to the last good length: backspace what this chunk left, if what precedes it is intact.
+        if (len(v) > done && good([...v].slice(0, done).join(''), done)) await type(id, '\b'.repeat(len(v) - done), 5);
+        if (!good(await read(id), done)) break;                  // cannot get back: start the field again
+      }
+      if (ok) { done += part.length; continue; }
+      if (++restarts > RESTARTS) throw new Error(`${label}: ${len(await read(id))} caractères, ${retries} reprises de bloc, ${restarts - 1} recommencements (${s.length} attendus)`);
+      await wda('POST', `${S}/element/${id}/clear`, {});
+      done = 0;
+    }
+    current.steps.push({ name: `typed ${label}: ${retries} chunk retries, ${restarts} restarts`, ms: 0, ok: true });
+  }
   const login = async (user, pass) => {
     await open('/login');
     await see('Login Page');
-    await step('type username', () => typeInto(WEB_FIELD, user));
-    // As a user does: the keyboard's Next moves to the password field (Safari zooms on the focused
-    // field, so finding and tapping the next one misses), then the keys go to the focused field and
-    // Return submits the form.
+    await typeChecked('username', WEB_FIELD, user);
+    // As a user does: the keyboard's Next moves the focus to the password field (Safari zooms on the
+    // focused field, so finding and tapping the next one misses). The password then goes to that field,
+    // found explicitly (already focused: WDA does not tap it), not to whatever has the focus, and is
+    // checked before Return submits the form.
     await step('keyboard Next', async () => click(await waitFind(P.labelIs('XCUIElementTypeButton', 'Next'))));
-    await step('type password + Return', () => X.keys(`${pass}\n`));
+    await typeChecked('password', WEB_SECURE, pass, true);
+    await step('Return', () => X.keys('\n'));
   };
   await scenario('login', 'Connexion puis déconnexion', async () => {
     await login('tomsmith', 'SuperSecretPassword!');
+    // Last resort: a rejected login (a key lost despite the check) is redone once.
+    await step('login result', () => waitFind(`${P.text('You logged into a secure area')} OR ${P.text('is invalid')}`, { timeoutMs: 30000 }));
+    if ((await finds(P.text('is invalid'))).length) {
+      current.steps.push({ name: 'login rejected, retrying once', ms: 0, ok: true });
+      await login('tomsmith', 'SuperSecretPassword!');
+    }
     await see('You logged into a secure area', 30000);
     await tapLink('Logout');
     await see('You logged out of the secure area', 30000);

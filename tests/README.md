@@ -33,3 +33,7 @@ dynamic-controls, dynamic-loading-1/2, entry-ad, floating-menu, forgot-password,
 hovers, infinite-scroll, inputs, js-alerts, key-presses, new-window, notifications, redirect, status-404,
 shifting, tables, typos, nested-frames, iframe, shadow-dom, large-dom, geolocation, slow.
 The login uses the site's public demo credentials.
+
+Not covered yet: file upload and file download. These are the only cases of Taiko's the-internet examples
+([getgauge/taiko `packages/examples`](https://github.com/getgauge/taiko/tree/master/packages/examples)) missing
+here. In Safari on iOS they go through the native file picker and Safari's download manager.
