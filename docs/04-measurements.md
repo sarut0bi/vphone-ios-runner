@@ -221,6 +221,19 @@ VM, PGO QEMU with the fix, SMP 8, 30 Hz, light suite of 8 scenarios, Safari warm
 A job from the snapshot saves the whole boot (≈ 100 s here) and the scenarios take as long as after a cold boot.
 Parallel restores slow each other (the image is unpacked per copy).
 
+**The whole cycle with the `vphone-ci` image** (2026-12-06, same host; the image's own QEMU: vphone-kvm +
+`ci/qemu-patches`, a plain build without PGO or asid-ng):
+
+| Step | Result |
+|---|---|
+| `podman build` of `vphone-ci` (16 vCPU) | ≈ 25 min, a 4.8 GB image; needs ≈ 45 GB free at its peak |
+| `ensure` with no snapshot anywhere: boot + warm-up, checkpoint, store | 304 s (126 s to WDA ready, 155 s checkpoint, 9.3 GB; 23 s to store it, **2.3 GB** with zstd) |
+| `ensure` with the snapshot only in the store: fetch and load | 51 s |
+| 2 jobs at once from the fetched snapshot | restored in 23 / 40 s, WDA ready at once, **8/8 and 8/8**, 538 / 546 s |
+
+The scenarios took ≈ 510 s here against ≈ 350 s with the PGO + asid-ng QEMU of the runs above: the image's
+QEMU is the slower one.
+
 
 ## Google Cloud c4d-standard-48 (December 2026)
 

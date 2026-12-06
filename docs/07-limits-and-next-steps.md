@@ -25,10 +25,11 @@
    measurements): restore in 2.7 s with WDA ready, instead of ≈ 2–6 min of boot. QEMU's own migration is
    not an option (the GPU device's state lives in reims-vgpu and blocks it). **In the CI since December 2026**
    (`ci/vphone-snapshot.sh`, see 02): 1 job 250 s instead of 346 s, 2 at once 8/8 each, cold boot as the
-   fallback; the vsock patch tested and fixed (a failed reopen now exits). Left: QEMU with the vsock patch
-   in the `vphone-ci` image (today mounted and passed as `QEMU=`), storing and fetching the ≈ 10 GB
-   snapshot per host type (private bucket), refreshing it when the reference VM or QEMU changes, and
-   offering the patch upstream.
+   fallback; the vsock patch tested and fixed (a failed reopen now exits) and built into the `vphone-ci`
+   image; `ensure` fetches the snapshot matching the host from a private store (2.3 GB, 51 s) or makes and
+   stores a new one when the reference VM, QEMU, image or host type changed. Left: the patch offered
+   upstream (branch `vphone-kvm-vsock-detach` on sarut0bi/qemu-vphone, pull request to open), and the
+   faster PGO + asid-ng QEMU in the image (its scenarios run ≈ 30 % faster).
 2. **WDA settings**: `waitForIdleTimeout=0`, `animationCoolOffTimeout=0`, a smaller snapshot depth; Reduce
    Motion in the reference VM. Often 30–50 % on this kind of suite.
 3. **Several VMs per host** and the suite split between them (in progress). With one network namespace
