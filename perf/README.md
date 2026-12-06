@@ -13,6 +13,7 @@ repository.
 | `cpu-split.py`, `rpc.py` | CPU per thread class; vphoned RPC from the shell |
 | `gcp/vm-setup.sh`, `gcp/probe-startup.sh` | a Google Cloud c4d host for the runner |
 | `gcp/criu-try.sh` | CRIU snapshot and restore of a whole QEMU process |
+| `gcp/backup-vm.sh` | backup of a test VM to the private bucket (snapshot, Podman images, home without the reference VM), streamed through the machine running it |
 | `gcp/metal-setup.sh` | a c4a-highmem-96-metal host: TCG, then the KVM kernel, then KVM |
 | `c48/` | the c4d-48 campaigns: `job48.sh` (one job, the-internet suite + typing), `par48.sh` (N at once), `jobapp.sh`/`parapp.sh` (native test app), `campaign48.sh`, `type-bench.mjs` |
 | `criu/vsock-detach-test.sh` | QEMU-level tests of `VPHONE_VSOCK_DETACH`: stop/cont cycles, CID taken or `open()` failing while stopped, quit/SIGTERM while detached, live vphoned calls, stop during an upload |
