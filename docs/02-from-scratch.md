@@ -210,8 +210,9 @@ docker run --rm --device /dev/vhost-vsock --shm-size=12g --security-opt seccomp=
 
 **Start jobs from a snapshot (≈ 2 min less per job).** One boot to WDA ready is checkpointed with CRIU; every
 job then restores a copy in 7–20 s with WDA already up. Needs Podman, CRIU and zstd (`apt-get install podman
-criu zstd`), Linux ≥ 7.0, and an image whose QEMU has `VPHONE_VSOCK_DETACH` (the `vphone-ci` image applies
-`ci/qemu-patches/` to it):
+criu zstd`), Linux ≥ 7.0, and an image whose QEMU has `VPHONE_VSOCK_DETACH`. The `vphone-ci` image has it:
+its QEMU is qemu-vphone's `vphone-asid-ng` with `ci/qemu-patches/`, built with PGO + LTO from
+`ci/qemu-pgo-profile.tar.zst`, and it carries the lavapipe that works (Mesa 26.0.8, `VK_DRIVER_FILES`).
 
 ```bash
 ci/vphone-snapshot.sh setup                       # once per host boot: CRIU config, vsock namespaces

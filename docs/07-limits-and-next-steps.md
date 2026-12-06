@@ -27,9 +27,10 @@
    (`ci/vphone-snapshot.sh`, see 02): 1 job 250 s instead of 346 s, 2 at once 8/8 each, cold boot as the
    fallback; the vsock patch tested and fixed (a failed reopen now exits) and built into the `vphone-ci`
    image; `ensure` fetches the snapshot matching the host from a private store (2.3 GB, 51 s) or makes and
-   stores a new one when the reference VM, QEMU, image or host type changed. Left: the patch offered
-   upstream (branch `vphone-kvm-vsock-detach` on sarut0bi/qemu-vphone, pull request to open), and the
-   faster PGO + asid-ng QEMU in the image (its scenarios run ≈ 30 % faster).
+   stores a new one when the reference VM, QEMU, image or host type changed. The patch is offered
+   upstream (YahiaAngelo/qemu-vphone#11, December 2026). The image runs the fast QEMU (PGO +
+   asid-ng: 2 jobs from a snapshot in 408 – 415 s instead of 538 – 546 s). Left: the CI hosts need write
+   access to the snapshot store (on Google Cloud, the storage read-write scope).
 2. **WDA settings**: `waitForIdleTimeout=0`, `animationCoolOffTimeout=0`, a smaller snapshot depth; Reduce
    Motion in the reference VM. Often 30–50 % on this kind of suite.
 3. **Several VMs per host** and the suite split between them (in progress). With one network namespace

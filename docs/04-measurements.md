@@ -232,7 +232,17 @@ Parallel restores slow each other (the image is unpacked per copy).
 | 2 jobs at once from the fetched snapshot | restored in 23 / 40 s, WDA ready at once, **8/8 and 8/8**, 538 / 546 s |
 
 The scenarios took ≈ 510 s here against ≈ 350 s with the PGO + asid-ng QEMU of the runs above: the image's
-QEMU is the slower one.
+QEMU was the slower one. The image now builds that QEMU (qemu-vphone's `vphone-asid-ng` + `ci/qemu-patches`,
+PGO + LTO from `ci/qemu-pgo-profile.tar.zst`) and carries Mesa 26.0.8's lavapipe; same cycle, the image alone
+(no host mount but the store; the slimmed VM backs onto `../vm/Disk.img`):
+
+| | Plain QEMU image | PGO + asid-ng image |
+|---|---|---|
+| `ensure` from nothing (WDA ready) | 304 s (126 s) | 291 s (111 s) |
+| 2 jobs at once from the snapshot | 538 / 546 s, 8/8 and 8/8 | **408 / 415 s**, 8/8 and 8/8 (−24 %) |
+
+The image build reuses the profile from another directory: 14 functions of headers included by absolute path
+report "source locations changed" and keep their counts; nothing else differs.
 
 
 ## Google Cloud c4d-standard-48 (December 2026)
