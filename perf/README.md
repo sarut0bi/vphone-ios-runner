@@ -14,6 +14,7 @@ repository.
 | `gcp/vm-setup.sh`, `gcp/probe-startup.sh` | a Google Cloud c4d host for the runner |
 | `gcp/criu-try.sh` | CRIU snapshot and restore of a whole QEMU process |
 | `gcp/metal-setup.sh` | a c4a-highmem-96-metal host: TCG, then the KVM kernel, then KVM |
+| `c48/` | the c4d-48 campaigns: `job48.sh` (one job, the-internet suite + typing), `par48.sh` (N at once), `jobapp.sh`/`parapp.sh` (native test app), `campaign48.sh`, `type-bench.mjs` |
 | `kvm-timebase/` | the 1 GHz counter work: `tbjob.sh` (one local job), `sepcheck.sh` (SEP verdict only), `catch.sh` (SEP registers at a panic), `im4p.py` and `unlzfse.c` (extract the sepOS and device-tree payloads) |
 | `qemu-patches/on-vphone-asid-ng/` | on qemu-vphone's `vphone-asid-ng`: ASID-tag diagnostic, live A/B switch, TB recycling, `VPHONE_VSOCK_DETACH` (CRIU), `VPHONE_TCG_DEBUG_ASSERT_OFF` (PGO) |
 | `qemu-patches/on-vphone-kvm/` | on qemu-vphone's `vphone-kvm`: run on a host whose counter is not 24 MHz (KVM on Axion) |
