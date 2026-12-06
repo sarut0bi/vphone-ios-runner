@@ -1,7 +1,7 @@
-From 121e06e5d533e6143003ed4a622ea03d138c3905 Mon Sep 17 00:00:00 2001
+From 1f57b76c9cb1ccf001b6c129a1a8af17c0ab96db Mon Sep 17 00:00:00 2001
 From: sarut0bi <9832657+sarut0bi@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 12:40:36 +0100
-Subject: [PATCH 1/2] vhost-vsock: VPHONE_VSOCK_DETACH closes /dev/vhost-vsock
+Subject: [PATCH 4/6] vhost-vsock: VPHONE_VSOCK_DETACH closes /dev/vhost-vsock
  while the VM is stopped
 
 CRIU cannot checkpoint a process holding a vhost fd. With VPHONE_VSOCK_DETACH=1 the device's

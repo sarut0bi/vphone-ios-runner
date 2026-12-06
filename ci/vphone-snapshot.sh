@@ -30,8 +30,8 @@
 # Every copy has its own PID and network namespace, so all of them keep the snapshot's PIDs, vsock CID 3 and
 # WDA port 8100 (needs net.vsock.child_ns_mode=local, Linux >= 7.0). The image's QEMU must have
 # VPHONE_VSOCK_DETACH (the vphone-ci image has it, see ci/qemu-patches).
-# A derived reference VM (Disk.qcow2 over another VM's Disk.img) names its backing file by its host path: mount
-# the store at that same path too (PODMAN_ARGS="-v /srv/vphone:/srv/vphone:ro -e VPHONE_REF_VM=/srv/vphone/vm").
+# A derived reference VM (Disk.qcow2 over another VM's Disk.img) must name its backing file by a relative path
+# (qemu-img rebase -u -F raw -b ../vm/Disk.img Disk.qcow2): a host path does not exist inside the container.
 set -euo pipefail
 cmd=${1:?setup | ensure | run IMAGE NAME CMD... | create IMAGE | push IMAGE | pull IMAGE | key}
 RUNNER_IMAGE=${RUNNER_IMAGE:-vphone-ci}

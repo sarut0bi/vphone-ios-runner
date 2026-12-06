@@ -1,0 +1,266 @@
+From 5e05c8ee2996027c916c573e4fe5173c3c6de972 Mon Sep 17 00:00:00 2001
+From: Yahia <yahia.mostafa.elsayed@gmail.com>
+Date: Sat, 5 Dec 2026 00:27:57 +0100
+Subject: [PATCH 1/6] vphone-ev: ASID-tag would-hit diagnostic; TLBI ASIDE1
+ counters
+
+VPHONE_EVENT_STATS counters for what a TLB tagged by ASID would keep:
+a per-vCPU ring of the last 8 ASIDs left, with each tagged MMU index's
+non-global entry count and whole-flush generation at that time
+(atag_save_i<idx>, atag_rest_i<idx>, atag_ring8, atag_hit), low-half
+page and range flushes, and TLBI ASIDE1/ASIDE1IS/VMALLE1IS rates.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013Tzy2fnXJybJhqEFAdNspD
+---
+ accel/tcg/cputlb.c         | 73 ++++++++++++++++++++++++++++++++++++++
+ include/hw/core/cpu.h      |  2 ++
+ include/qemu/vphone-ev.h   |  6 +++-
+ target/arm/tcg/tlb-insns.c | 28 +++++++++++++--
+ util/vphone-ev.c           |  9 +++++
+ 5 files changed, 114 insertions(+), 4 deletions(-)
+
+diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
+index 97620f82e3..959d13b88a 100644
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -307,6 +307,7 @@ static void tlb_flush_one_mmuidx_locked(CPUState *cpu, int mmu_idx,
+     CPUTLBDesc *desc = &cpu->neg.tlb.d[mmu_idx];
+     CPUTLBDescFast *fast = cpu_tlb_fast(cpu, mmu_idx);
+ 
++    desc->full_gen++;
+     tlb_mmu_resize_locked(desc, fast, now);
+     tlb_mmu_flush_locked(desc, fast);
+ }
+@@ -471,6 +472,68 @@ static void tlb_flush_ng_one_mmuidx_locked(CPUState *cpu, int mmu_idx, int64_t n
+     }
+ }
+ 
++/*
++ * vphone-linux diagnostic (VPHONE_EVENT_STATS): what a TLB tagged by ASID
++ * would keep. A ring of the last 8 ASIDs left, with the non-global entries
++ * they held and the whole-flush count of the tagged indexes at that time: a
++ * switch back with no whole flush since is a hit (atag_hit), and those
++ * entries could have been restored (atag_restore_entries).
++ */
++static void vphone_atag_diag(CPUState *cpu, uint32_t asid, MMUIdxMap ng_map)
++{
++    static __thread struct {
++        uint32_t asid, n[8], gen[8], allgen;
++        bool ok;
++    } ring[8];
++    static __thread unsigned head;
++    static __thread uint32_t cur = UINT32_MAX;
++    uint32_t n[8] = {}, gen[8] = {}, allgen = 0;
++    int idx[8], k = 0;
++
++    if (cur == asid) {
++        return;
++    }
++    for (MMUIdxMap w = ng_map; w && k < 8; w &= w - 1, k++) {
++        CPUTLBDesc *d = &cpu->neg.tlb.d[ctz32(w)];
++
++        idx[k] = ctz32(w);
++        n[k] = d->ng_overflow ? 0 : d->ng_n;
++        gen[k] = d->full_gen;
++        allgen += d->full_gen;
++        vphone_ev_add(VEV_ATAGS + (idx[k] & 31), d->ng_n);
++        vphone_ev_add(VEV_ATAG_SAVE, d->ng_n);
++        if (d->ng_overflow) {
++            vphone_ev(VEV_ATAG_OVF);
++        }
++    }
++    for (int i = 0; i < 8; i++) {
++        if (ring[i].ok && ring[i].asid == asid) {
++            vphone_ev(VEV_ATAG_RING);
++            if (ring[i].allgen == allgen) {
++                vphone_ev(VEV_ATAG_HIT);
++            }
++            for (int j = 0; j < k; j++) {
++                if (ring[i].gen[j] == gen[j]) {
++                    vphone_ev_add(VEV_ATAGR + (idx[j] & 31), ring[i].n[j]);
++                    vphone_ev_add(VEV_ATAG_RESTORE, ring[i].n[j]);
++                }
++            }
++            ring[i].ok = false;
++            break;
++        }
++    }
++    if (cur != UINT32_MAX) {
++        unsigned h = head++ % 8;
++
++        ring[h].asid = cur;
++        memcpy(ring[h].n, n, sizeof(n));
++        memcpy(ring[h].gen, gen, sizeof(gen));
++        ring[h].allgen = allgen;
++        ring[h].ok = true;
++    }
++    cur = asid;
++}
++
+ static int vphone_asid_ng_on(void)
+ {
+     static int on = -1;
+@@ -503,6 +566,9 @@ void tlb_flush_asid_switch(CPUState *cpu, uint32_t asid, MMUIdxMap ng_map,
+         return;
+     }
+     full_map = ALL_MMUIDX_BITS & ~ng_map & ~keep_map;
++    if (unlikely(vphone_ev_on)) {
++        vphone_atag_diag(cpu, asid, ng_map);
++    }
+     tlb_flush_mmuidx_work(cpu, full_map, asid);
+ 
+     now = get_clock_realtime();
+@@ -822,6 +888,9 @@ static void tlb_flush_page_locked(CPUState *cpu, int midx, vaddr page)
+     vaddr lp_addr = cpu->neg.tlb.d[midx].large_page_addr;
+     vaddr lp_mask = cpu->neg.tlb.d[midx].large_page_mask;
+ 
++    if (!(page >> 63)) {
++        vphone_ev(VEV_PFLUSH_LO);
++    }
+     /* Check if we need to flush due to large pages.  */
+     if ((page & lp_mask) == lp_addr) {
+         tlb_debug("forcing full flush midx %d (%016"
+@@ -1060,6 +1129,10 @@ static void tlb_flush_range_locked(CPUState *cpu, int midx,
+     CPUTLBDescFast *f = cpu_tlb_fast(cpu, midx);
+     vaddr mask = MAKE_64BIT_MASK(0, bits);
+ 
++    if (!(addr >> 63)) {
++        vphone_ev(VEV_RFLUSH_LO);
++    }
++
+     /*
+      * If @bits is smaller than the tlb size, there may be multiple entries
+      * within the TLB; otherwise all addresses that match under @mask hit
+diff --git a/include/hw/core/cpu.h b/include/hw/core/cpu.h
+index d51dbafa92..fa013d8233 100644
+--- a/include/hw/core/cpu.h
++++ b/include/hw/core/cpu.h
+@@ -308,6 +308,8 @@ typedef struct CPUTLBDesc {
+     bool ng_overflow;
+     /* vphone-linux: a global entry below bit 63 was filled since the last flush */
+     bool lo_global;
++    /* vphone-linux diagnostic: whole flushes of this index */
++    uint32_t full_gen;
+ } CPUTLBDesc;
+ 
+ /*
+diff --git a/include/qemu/vphone-ev.h b/include/qemu/vphone-ev.h
+index a7986a8ff0..e2829753a4 100644
+--- a/include/qemu/vphone-ev.h
++++ b/include/qemu/vphone-ev.h
+@@ -23,9 +23,13 @@ enum {
+     VEV_ASID_RECENT8, VEV_ASID_KEY_RECENT8, VEV_SPRR_EL0_FLUSH, VEV_SPRR_EL1_FLUSH,
+     VEV_GXF_ERET_FLUSH, VEV_TB_FIRST, VEV_TB_SAMEKEY, VEV_TB_VARIANT,
+     VEV_TB_XPAGE, VEV_TB_SAMEKEY_XPAGE, VEV_TB_RACE, VEV_TB_ONEINSN, VEV_TB_INVAL, VEV_TB_INVAL_DMA, VEV_TB_FLUSH,
++    VEV_ATAG_RING, VEV_ATAG_HIT, VEV_ATAG_SAVE, VEV_ATAG_RESTORE, VEV_ATAG_OVF, VEV_PFLUSH_LO,
++    VEV_RFLUSH_LO, VEV_TLBI_ASIDE1, VEV_TLBI_ASIDE1IS, VEV_TLBI_VMALLE1IS,
+     /* TLB fills per (core mmu_idx & 31) * 2 + (address bit 63) */
+     VEV_FILLX, VEV_FILLX_END = VEV_FILLX + 64,
+-    VEV_MAX = VEV_FILLX_END
++    /* ASID-tag diagnostic per core mmu_idx & 31: nG entries left, and restorable on return */
++    VEV_ATAGS = VEV_FILLX_END, VEV_ATAGR = VEV_ATAGS + 32,
++    VEV_MAX = VEV_ATAGR + 32
+ };
+ 
+ extern int vphone_ev_on;
+diff --git a/target/arm/tcg/tlb-insns.c b/target/arm/tcg/tlb-insns.c
+index 9277ededc8..46483e7a59 100644
+--- a/target/arm/tcg/tlb-insns.c
++++ b/target/arm/tcg/tlb-insns.c
+@@ -6,6 +6,7 @@
+  * SPDX-License-Identifier: GPL-2.0-or-later
+  */
+ #include "qemu/osdep.h"
++#include "qemu/vphone-ev.h"
+ #include "qemu/log.h"
+ #include "exec/cputlb.h"
+ #include "exec/target_page.h"
+@@ -310,12 +311,33 @@ static int vae2_tlbbits(CPUARMState *env, uint64_t addr)
+     return tlbbits_for_regime(env, mmu_idx, addr);
+ }
+ 
++static void tlbi_aa64_vmalle1_write(CPUARMState *env, const ARMCPRegInfo *ri,
++                                    uint64_t value);
++static void tlbi_aa64_vmalle1is_write(CPUARMState *env, const ARMCPRegInfo *ri,
++                                      uint64_t value);
++
++/* vphone-linux: TLBI ASIDE1{,IS,OS} (counted; flushed as VMALLE1 for now) */
++static void tlbi_aa64_aside1_write(CPUARMState *env, const ARMCPRegInfo *ri,
++                                   uint64_t value)
++{
++    vphone_ev(VEV_TLBI_ASIDE1);
++    tlbi_aa64_vmalle1_write(env, ri, value);
++}
++
++static void tlbi_aa64_aside1is_write(CPUARMState *env, const ARMCPRegInfo *ri,
++                                     uint64_t value)
++{
++    vphone_ev(VEV_TLBI_ASIDE1IS);
++    tlbi_aa64_vmalle1is_write(env, ri, value);
++}
++
+ static void tlbi_aa64_vmalle1is_write(CPUARMState *env, const ARMCPRegInfo *ri,
+                                       uint64_t value)
+ {
+     CPUState *cs = env_cpu(env);
+     int mask = vae1_tlbmask(env);
+ 
++    vphone_ev(VEV_TLBI_VMALLE1IS); /* ASIDE1IS included */
+     tlb_flush_by_mmuidx_all_cpus_synced(cs, mask);
+ }
+ 
+@@ -644,7 +666,7 @@ static const ARMCPRegInfo tlbi_v8_cp_reginfo[] = {
+       .access = PL1_W, .accessfn = access_ttlbis,
+       .type = ARM_CP_NO_RAW | ARM_CP_ADD_TLBI_NXS,
+       .fgt = FGT_TLBIASIDE1IS,
+-      .writefn = tlbi_aa64_vmalle1is_write },
++      .writefn = tlbi_aa64_aside1is_write },
+     { .name = "TLBI_VAAE1IS", .state = ARM_CP_STATE_AA64,
+       .opc0 = 1, .opc1 = 0, .crn = 8, .crm = 3, .opc2 = 3,
+       .access = PL1_W, .accessfn = access_ttlbis,
+@@ -680,7 +702,7 @@ static const ARMCPRegInfo tlbi_v8_cp_reginfo[] = {
+       .access = PL1_W, .accessfn = access_ttlb,
+       .type = ARM_CP_NO_RAW | ARM_CP_ADD_TLBI_NXS,
+       .fgt = FGT_TLBIASIDE1,
+-      .writefn = tlbi_aa64_vmalle1_write },
++      .writefn = tlbi_aa64_aside1_write },
+     { .name = "TLBI_VAAE1", .state = ARM_CP_STATE_AA64,
+       .opc0 = 1, .opc1 = 0, .crn = 8, .crm = 7, .opc2 = 3,
+       .access = PL1_W, .accessfn = access_ttlb,
+@@ -1170,7 +1192,7 @@ static const ARMCPRegInfo tlbios_reginfo[] = {
+       .access = PL1_W, .accessfn = access_ttlbos,
+       .type = ARM_CP_NO_RAW | ARM_CP_ADD_TLBI_NXS,
+       .fgt = FGT_TLBIASIDE1OS,
+-      .writefn = tlbi_aa64_vmalle1is_write },
++      .writefn = tlbi_aa64_aside1is_write },
+     { .name = "TLBI_VAAE1OS", .state = ARM_CP_STATE_AA64,
+       .opc0 = 1, .opc1 = 0, .crn = 8, .crm = 1, .opc2 = 3,
+       .access = PL1_W, .accessfn = access_ttlbos,
+diff --git a/util/vphone-ev.c b/util/vphone-ev.c
+index 7030c57397..c458a85891 100644
+--- a/util/vphone-ev.c
++++ b/util/vphone-ev.c
+@@ -41,6 +41,11 @@ static const char *const vev_names[VEV_MAX] = {
+     [VEV_TB_XPAGE] = "tb_crosspage", [VEV_TB_SAMEKEY_XPAGE] = "tb_again_samekey_crosspage",
+     [VEV_TB_RACE] = "tb_race", [VEV_TB_ONEINSN] = "tb_oneinsn", [VEV_TB_INVAL] = "tb_inval",
+     [VEV_TB_INVAL_DMA] = "tb_inval_dma_calls", [VEV_TB_FLUSH] = "tb_flush",
++    [VEV_ATAG_RING] = "atag_ring8", [VEV_ATAG_HIT] = "atag_hit", [VEV_ATAG_SAVE] = "atag_save_entries",
++    [VEV_ATAG_RESTORE] = "atag_restore_entries", [VEV_ATAG_OVF] = "atag_overflow",
++    [VEV_PFLUSH_LO] = "page_flush_lo", [VEV_RFLUSH_LO] = "range_flush_lo",
++    [VEV_TLBI_ASIDE1] = "tlbi_aside1", [VEV_TLBI_ASIDE1IS] = "tlbi_aside1is",
++    [VEV_TLBI_VMALLE1IS] = "tlbi_vmalle1is",
+ };
+ 
+ void vphone_ev_register(void)
+@@ -81,6 +86,10 @@ static void *vev_logger(void *opaque)
+ 
+             if (k < VEV_FILLX) {
+                 g_string_append_printf(line, " %s=%llu", vev_names[k], r);
++            } else if (r && k >= VEV_ATAGS) {
++                g_string_append_printf(line, " atag_%s_i%d=%llu",
++                                       k >= VEV_ATAGR ? "rest" : "save",
++                                       (k - VEV_ATAGS) % 32, r);
+             } else if (r) {
+                 g_string_append_printf(line, " fill_i%d_%s=%llu", (k - VEV_FILLX) / 2,
+                                        (k - VEV_FILLX) & 1 ? "hi" : "lo", r);
