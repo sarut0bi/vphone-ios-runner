@@ -50,9 +50,14 @@
      Armv8.6) against 24 MHz on Apple silicon and in the TCG model, and under KVM the guest reads the host's
      counter, unscaled.
 
-   Next: tell XNU the real frequency (`timebase-frequency` in the device tree) and either patch sepOS's
-   check at load time (as the SPTM/TXM patches do) or trap the SEP's counter reads to show it 24 MHz
-   (`CNTHCTL_EL2`; only the SEP pays for it).
+   - fix written (QEMU branch `vphone-kvm-timebase`, `perf/qemu-patches/on-vphone-kvm/`): the device
+     tree's `timebase-frequency` and sepOS's check and tick are patched at load time. Tested under TCG at
+     1 GHz (`VR_CNTFRQ`): the SEP boots. sepOS's libShared cannot be patched (any change makes sks
+     panic), so its delays stay 41.7× too short at 1 GHz.
+
+   Next: a job up to WDA at 1 GHz under TCG on a c4d (the laptop is too slow), then a metal session to
+   measure KVM's speed and throughput against the break-even in [06-costs.md](06-costs.md)
+   (≥ 47 jobs/h).
 9. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
    Linux (Asahi/Omarchy-M kernel with its patch): iOS needs Apple-specific CPU features (pointer
    authentication with Apple's keys, GXF/SPRR) that Ampere ARM servers do not have. Near-native speed, and

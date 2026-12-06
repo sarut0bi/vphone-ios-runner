@@ -15,3 +15,5 @@ Disk.img
 testapp/*.xcodeproj
 testapp/build/
 __pycache__/
+# Debug output written by metal2vulkan into the working directory
+runs/

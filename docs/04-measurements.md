@@ -167,6 +167,18 @@ Slimmed VM, one run each, against 50 – 73 s to vphoned and 473 – 519 CPU-s i
 threads pinned one per physical core (61 s, 490), transparent huge pages for the guest RAM (58 s, 512), guest
 SMP 6 (68 s, 530) and 12 (58 s, 538). QEMU's `VPHONE_TB_RECYCLE=1` on top of asid-ng: 442 vs 419 CPU-s idle.
 
+### TLB entries tagged by ASID: what the second half would gain
+
+asid-ng keeps the global TLB entries across address-space switches. The second half would also keep the
+per-process ones, tagged by ASID. A diagnostic build (`perf/qemu-patches/on-vphone-asid-ng/0001`, counters
+`atag_*`, laptop, slimmed VM) measured what it could restore:
+
+- ~60 % of ASID switches return to one of the last 8 ASIDs, and ~88 % of those with no TLB flush in between;
+- the entries that could be restored are ~30–35 % of TLB fills, mostly EL0.
+
+Estimated gain: 2–4 % of vCPU time, far below the 10–25 % first expected; not pursued. QEMU also handles
+`TLBI ASIDE1IS` as a full flush on every vCPU (could be narrowed; not measured).
+
 ### Snapshots with CRIU
 
 The whole QEMU process (TCG and lavapipe keep all state in memory) checkpointed with CRIU once WDA is ready,
@@ -213,7 +225,7 @@ changes nothing. A 20-character call takes 2 – 5 s whatever the speed (fixed c
 ## Google Cloud c4a-highmem-96-metal (Axion, Neoverse V2, bare metal, December 2026)
 
 96 cores, 743 GB, Ubuntu 26.04 arm64, ~5.7 $/h. vphone-linux main (QEMU submodule `vphone-kvm`) built on the
-machine in ~10 min; lavapipe from Mesa 26.0.8 arm64 (`vphone-perf/gcp/metal-setup.sh`).
+machine in ~10 min; lavapipe from Mesa 26.0.8 arm64 (`perf/gcp/metal-setup.sh`).
 
 **KVM.** The `linux-aurora-kvm` patch applies with no conflict to Linux 7.2.11 and builds (Ubuntu's GCP config +
 IDPF); the machine boots it. `kvm-exits-test`: 26/27, the one failure assumes 16 KiB host pages. QEMU needs
@@ -238,7 +250,8 @@ nor compressed, and offsets are into it):
   the other `*-frequency` properties at 24 MHz on all 32 CPU nodes, so XNU's clock under KVM runs 41.7×
   fast.
 
-The fix is in QEMU, branch `vphone-kvm-timebase` (commit d63a9c895d, local, not pushed). It patches at load time, as
+The fix is in QEMU, branch `vphone-kvm-timebase` (commit d63a9c895d, local, not pushed; the same change as a patch in
+`perf/qemu-patches/on-vphone-kvm/`). It patches at load time, as
 `virt_patches.c` already does for SPTM/TXM/XNU, and only when the counter is not 24 MHz:
 
 - **AP**: it sets `timebase-frequency` to the counter's frequency in every copy of the device tree in RAM,

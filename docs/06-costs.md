@@ -37,3 +37,17 @@ A Mac mini rented all month costs 149 € (≈ 5 €/day). That buys ≈ 700 hou
   builds the app, and its licence is clear.
 - This runner's niche: low or bursty volume (hourly billing, no 24-hour minimum), and tests on a real iOS
   build rather than a simulator — *if* the licence question is settled.
+
+## KVM on ARM bare metal: when it pays (December 2026)
+
+Baseline: TCG on a Google Cloud c4d-standard-48, 6 jobs at once, ≈ 20 jobs/h of the light suite:
+≈ 2.3 $/h on demand (≈ 0.12 $/job), ≈ 0.95 $/h spot (≈ 0.05 $/job).
+
+| ARM bare metal with pointer authentication | Price | Break-even vs c4d on demand | vs c4d spot |
+|---|---|---|---|
+| Google Cloud c4a-highmem-96-metal (Axion, 96 cores) — the only metal type in europe-west4 and us-central1 | ≈ 5.7 $/h | ≥ 47 jobs/h | ≥ 115 jobs/h |
+| AWS c7g.metal (Graviton3, 64 cores, 128 GB) — price to confirm, account not opened | ≈ 2.3 $/h | ≥ 19 jobs/h | ≥ 46 jobs/h |
+
+TCG alone gives 50 jobs/h on the c4a metal (12 jobs, see measurements), so KVM only pays if it clearly
+beats that, which the next metal session must measure once the counter fix works. Graviton2, Ampere Altra
+(Hetzner CAX, Oracle A1) have no pointer authentication: no KVM for iOS there.

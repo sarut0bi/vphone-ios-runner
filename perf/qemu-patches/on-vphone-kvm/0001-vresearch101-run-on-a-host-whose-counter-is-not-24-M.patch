@@ -1,0 +1,500 @@
+From d63a9c895dfb9d872b5d1c5e146f458171c874f8 Mon Sep 17 00:00:00 2001
+From: sarut0bi <9832657+sarut0bi@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 02:25:01 +0100
+Subject: [PATCH] vresearch101: run on a host whose counter is not 24 MHz (KVM
+ on Axion)
+
+Apple's code assumes Apple silicon's 24 MHz counter: the IPSW's device tree
+hard-codes timebase-frequency, and sepOS panics at timer.c:19 unless
+CNTFRQ_EL0 is exactly 24 MHz. Under KVM the guest reads the host's counter
+(1 GHz on Armv8.6+), which KVM cannot rescale.
+
+When the counter isn't 24 MHz (the host's under KVM, VR_CNTFRQ under TCG):
+- the device tree's timebase-frequency is set in every copy in RAM
+  (resident pages only), at SPTM's first SPRR/GXF write (TCG; under KVM from
+  vr_kvm_patch_images());
+- sepOS's kernel check takes the real frequency and its 10 ms tick is
+  rescaled, in TZ0 at the SEP's first GIC CPU interface write (after
+  AVPSEPBooter checked the image, before timer.c:19).
+sepOS's libShared also converts microseconds x24, but any change to it,
+even a nop in padding, makes sks panic at boot, so it is left alone
+(VR_TB_LIB=1 patches it, saturating, for research).
+
+Debugging: VR_TB_NOPATCH, VR_TB_SKIP=tick,lib,delay,toticks,tous,
+VR_TB_POKE=<TZ0 off>:<insn>, VR_CNTFRQ_AP (TCG: AP at another frequency).
+
+Tested under TCG at 1 GHz: SEP/OS alive in 17 s (14 s at 24 MHz); the boot
+log matches the 24 MHz one.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013Tzy2cgrepZ9dJe1tKyn84
+---
+ hw/vmapple/vresearch101.c | 413 +++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 410 insertions(+), 3 deletions(-)
+
+diff --git a/hw/vmapple/vresearch101.c b/hw/vmapple/vresearch101.c
+index 30b85b6d49..d9ed24b5b3 100644
+--- a/hw/vmapple/vresearch101.c
++++ b/hw/vmapple/vresearch101.c
+@@ -685,6 +685,8 @@ static void vr_kvm_patch_image(uint8_t *ram, uint64_t size,
+     info_report("vresearch101: patched %u more copies of its pages", copies);
+ }
+ 
++static void vr_tb_patch_adt(void);
++
+ static void vr_kvm_patch_images(CPUState *cs, uint32_t op0, uint32_t op1,
+                                 uint32_t crn, uint32_t crm, uint32_t op2)
+ {
+@@ -717,6 +719,7 @@ static void vr_kvm_patch_images(CPUState *cs, uint32_t op0, uint32_t op1,
+         vr_kvm_managed = true;
+     }
+ 
++    vr_tb_patch_adt();
+     vr_kvm_index_ram(ram, ms->ram_size);
+ 
+     for (uint64_t off = 0; off + sizeof(MachoHeader64) <= ms->ram_size;
+@@ -804,6 +807,408 @@ void vr_debug_guest_stack(const char *tag)
+     }
+ }
+ 
++/*
++ * The counter's frequency. Apple's code assumes Apple silicon's 24 MHz:
++ *   - the IPSW's device tree hard-codes it as every CPU's timebase-frequency,
++ *     which XNU uses;
++ *   - sepOS checks CNTFRQ_EL0 against it (timer.c:19, a panic otherwise),
++ *     counts its scheduler tick in 24 MHz ticks, and converts microseconds to
++ *     ticks with a factor of 24.
++ * Under TCG the board runs the counter at 24 MHz. Under KVM the guest reads
++ * the host's counter, which KVM cannot rescale: 1 GHz on Armv8.6 and later
++ * (Google Axion, for one). When the frequency is not 24 MHz, both are patched
++ * at load time:
++ *   - the device tree in AP RAM, once SPTM starts (before XNU reads it);
++ *   - sepOS in TZ0, at its first GIC CPU interface writes, which come after
++ *     AVPSEPBooter has checked the image and just before the timer check:
++ *     the check and the scheduler tick, in its kernel.
++ * sepOS's shared library (libShared) converts microseconds with a factor of
++ * 24 too, but it is left alone: any change to it, even a nop in padding,
++ * makes sks panic at boot (`SEP Panic: :sks`), so something measures it.
++ * Its delays and timeouts are 41.7x too short on a 1 GHz host.
++ * VR_TB_LIB=1 patches it anyway (research).
++ * VR_CNTFRQ=<Hz> runs a TCG guest at another frequency, to test this without
++ * such a host; VR_TB_NOPATCH=1 leaves the guest unpatched (sepOS then panics).
++ */
++static uint64_t vr_counter_hz = VR_TIMEBASE_HZ;
++/* The AP cores' (debugging: VR_CNTFRQ_AP=<Hz> under TCG, to split AP from SEP) */
++static uint64_t vr_ap_counter_hz = VR_TIMEBASE_HZ;
++static VResearchMachineState *vr_tb_machine;
++static bool vr_tb_adt_done, vr_tb_sep_done;
++
++static uint64_t vr_host_counter_hz(void)
++{
++#ifdef __aarch64__
++    uint64_t hz;
++
++    asm volatile("mrs %0, cntfrq_el0" : "=r"(hz));
++    return hz;
++#else
++    return 0;
++#endif
++}
++
++static void vr_tb_choose_hz(void)
++{
++    const char *env = getenv("VR_CNTFRQ");
++
++    if (kvm_enabled()) {
++        vr_counter_hz = vr_host_counter_hz();
++    } else if (env) {
++        vr_counter_hz = strtoull(env, NULL, 0);
++    }
++    /* sepOS's patches need a whole number of ticks per microsecond */
++    if (vr_counter_hz < 1000000 || vr_counter_hz > 4000000000ULL ||
++        vr_counter_hz % 1000000) {
++        error_report("vresearch101: a counter at %" PRIu64 " Hz: the guest "
++                     "needs a whole number of MHz up to 4 GHz", vr_counter_hz);
++        exit(1);
++    }
++    vr_ap_counter_hz = vr_counter_hz;
++    if (!kvm_enabled() && getenv("VR_CNTFRQ_AP")) {
++        vr_ap_counter_hz = strtoull(getenv("VR_CNTFRQ_AP"), NULL, 0);
++        info_report("vresearch101: AP counter at %" PRIu64 " Hz", vr_ap_counter_hz);
++    }
++    if (vr_counter_hz != VR_TIMEBASE_HZ) {
++        info_report("vresearch101: counter at %" PRIu64 " Hz, not Apple's "
++                    "24 MHz: the device tree and sepOS will be patched",
++                    vr_counter_hz);
++    }
++}
++
++static uint32_t a64_movz_w(unsigned rd, uint16_t imm, unsigned hw)
++{
++    return 0x52800000 | (hw << 21) | ((uint32_t)imm << 5) | rd;
++}
++
++static uint32_t a64_movk_w(unsigned rd, uint16_t imm, unsigned hw)
++{
++    return 0x72800000 | (hw << 21) | ((uint32_t)imm << 5) | rd;
++}
++
++static uint32_t a64_movz_x(unsigned rd, uint16_t imm)
++{
++    return 0xd2800000 | ((uint32_t)imm << 5) | rd;
++}
++
++static uint32_t a64_mul_x(unsigned rd, unsigned rn, unsigned rm)
++{
++    return 0x9b007c00 | (rm << 16) | (rn << 5) | rd;
++}
++
++/* XNU's clock: every CPU node's timebase-frequency, in each copy in RAM */
++static void vr_tb_patch_adt(void)
++{
++    MachineState *ms = MACHINE(vr_tb_machine);
++    uint8_t *ram = memory_region_get_ram_ptr(ms->ram);
++    uint8_t *end = ram + ms->ram_size, *p = ram;
++    static const char name[32] = "timebase-frequency";
++    unsigned n = 0;
++
++    if (vr_tb_adt_done || vr_ap_counter_hz == VR_TIMEBASE_HZ) {
++        return;
++    }
++    vr_tb_adt_done = true;
++    /*
++     * An ADT property: a 32-byte name, a 32-bit length, then the value. Only
++     * pages already in memory are read (iBoot wrote the device tree): reading
++     * the rest of a shared-memory guest RAM would allocate all of it.
++     */
++    while (p < end) {
++        size_t chunk = MIN((size_t)(end - p), 64 * MiB);
++        size_t pages = DIV_ROUND_UP(chunk, qemu_real_host_page_size());
++        g_autofree unsigned char *in = g_malloc(pages);
++        uint8_t *run = NULL;
++
++        if (mincore(p, chunk, in) != 0) {
++            memset(in, 1, pages);
++        }
++        for (size_t k = 0; k <= pages; k++) {
++            uint8_t *pg = p + k * qemu_real_host_page_size();
++
++            if (k < pages && (in[k] & 1)) {
++                run = run ? run : pg;
++                continue;
++            }
++            for (uint8_t *q = run, *stop = MIN(pg, end);
++                 run && (q = memmem(q, stop - q, name, sizeof(name)));
++                 q += sizeof(name)) {
++                if (stop - q >= 44 && (ldl_le_p(q + 32) & 0x7fffffff) == 8 &&
++                    ldq_le_p(q + 36) == VR_TIMEBASE_HZ) {
++                    stq_le_p(q + 36, vr_ap_counter_hz);
++                    flush_idcache_range((uintptr_t)q + 36, (uintptr_t)q + 36, 8);
++                    n++;
++                }
++            }
++            run = NULL;
++        }
++        p += chunk;
++    }
++    info_report("vresearch101: timebase-frequency set to %" PRIu64
++                " Hz in %u device tree nodes", vr_ap_counter_hz, n);
++}
++
++#define VR_TB_ANY_BNE 0xffffffffu   /* sig word: any b.ne */
++#define VR_TB_ANY_BHS 0xfffffffeu   /* sig word: any b.hs */
++
++static bool vr_tb_match(const uint8_t *code, size_t i, const uint32_t *sig,
++                        size_t n)
++{
++    for (size_t k = 0; k < n; k++) {
++        uint32_t w = ldl_le_p(code + 4 * (i + k));
++
++        if (sig[k] == VR_TB_ANY_BNE ? (w & 0xff00001f) != 0x54000001 :
++            sig[k] == VR_TB_ANY_BHS ? (w & 0xff00001f) != 0x54000002 :
++            w != sig[k]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/* Debugging: VR_TB_SKIP=tick,lib leaves those sepOS patches out */
++static bool vr_tb_skip(const char *what)
++{
++    const char *s = getenv("VR_TB_SKIP");
++
++    return s && strstr(s, what);
++}
++
++static void vr_tb_sep_put(size_t i, uint32_t insn)
++{
++    uint8_t *tz0 = memory_region_get_ram_ptr(&vr_tb_machine->sep_tz0_mr);
++    uint8_t b[4];
++
++    /* Through the SEP's address space, so TCG drops what it translated */
++    stl_le_p(b, insn);
++    address_space_write(CPU(vr_tb_machine->sep_cpu)->as,
++                        SEP_TZ0_BASE + 4 * i, MEMTXATTRS_UNSPECIFIED, b, 4);
++    flush_idcache_range((uintptr_t)tz0 + 4 * i, (uintptr_t)tz0 + 4 * i, 4);
++}
++
++/*
++ * sepOS in TZ0 (iOS 26.6.2's, offsets into its image): returns false while
++ * TZ0 doesn't hold it yet.
++ */
++static bool vr_tb_patch_sepos(void)
++{
++    const uint8_t *tz0 = memory_region_get_ram_ptr(&vr_tb_machine->sep_tz0_mr);
++    const size_t kernel_words = 512 * KiB / 4, words = SEP_TZ0_SIZE / 4;
++    const uint32_t tpu = vr_counter_hz / 1000000, tick = vr_counter_hz / 100;
++    /* `delay_us`: a checked x * 24 added to CNTVCT_EL0, then a wait */
++    static const uint32_t delay_us[] = {
++        0x52800308, 0x9bc87c09, 0xd53be048, 0xeb0903ff, VR_TB_ANY_BNE,
++        0x8b000409, 0xd37df129, 0xab090113, VR_TB_ANY_BHS,
++    };
++    /* `us_to_ticks`: a checked x * 24 */
++    static const uint32_t us_to_ticks[] = {
++        0x52800308, 0x9bc87c08, 0xeb0803ff, VR_TB_ANY_BNE, 0x8b000408,
++        0xd37df100,
++    };
++    /* `ticks_to_us`: x / 24 */
++    static const uint32_t ticks_to_us[] = { 0x52800308, 0x9ac80800, 0xd65f03c0 };
++    unsigned n_tick = 0, n_delay = 0, n_to_ticks = 0, n_to_us = 0;
++    size_t check = 0;
++
++    /* timer.c:19: `mrs xA, CNTFRQ_EL0`, then `mov wB, #24000000`; cmp; b.ne */
++    for (size_t i = 0; i + 8 < kernel_words && !check; i++) {
++        if ((ldl_le_p(tz0 + 4 * i) & ~0x1fu) != 0xd53be000) {
++            continue;
++        }
++        for (size_t j = i + 1; j <= i + 4; j++) {
++            uint32_t w = ldl_le_p(tz0 + 4 * j);
++
++            if ((w & ~0x1fu) == 0x5286c000 &&
++                ldl_le_p(tz0 + 4 * (j + 1)) == (0x72a02dc0 | (w & 0x1f))) {
++                check = j;
++                break;
++            }
++        }
++    }
++    if (!check) {
++        return false;
++    }
++    {
++        unsigned rd = ldl_le_p(tz0 + 4 * check) & 0x1f;
++
++        vr_tb_sep_put(check, a64_movz_w(rd, vr_counter_hz & 0xffff, 0));
++        vr_tb_sep_put(check + 1, a64_movk_w(rd, vr_counter_hz >> 16, 1));
++    }
++
++    /* The scheduler tick, 10 ms: `mov wB, #240000` stored in a global */
++    for (size_t i = 0; i + 5 < kernel_words && !vr_tb_skip("tick"); i++) {
++        uint32_t w = ldl_le_p(tz0 + 4 * i);
++
++        if ((w & ~0x1fu) != 0x52953000) {
++            continue;
++        }
++        for (size_t j = i + 1; j <= i + 4; j++) {
++            if (ldl_le_p(tz0 + 4 * j) == (0x72a00060 | (w & 0x1f))) {
++                vr_tb_sep_put(i, a64_movz_w(w & 0x1f, tick & 0xffff, 0));
++                vr_tb_sep_put(j, a64_movk_w(w & 0x1f, tick >> 16, 1));
++                n_tick++;
++                break;
++            }
++        }
++    }
++
++    /* The library's microsecond conversions: x 24 and / 24 become tpu */
++    for (size_t i = 0; i + 8 < words && getenv("VR_TB_LIB") &&
++                       !vr_tb_skip("lib"); i++) {
++        if (!vr_tb_skip("delay") &&
++            vr_tb_match(tz0, i, delay_us, ARRAY_SIZE(delay_us))) {
++            /*
++             * Its overflows (of x * 24, then of the deadline) abort too:
++             * saturate both.
++             *   mov x9, #tpu; umulh x10, x0, x9; mrs x8, CNTVCT_EL0;
++             *   mul x9, x0, x9; cmp x10, #0; csinv x9, x9, xzr, eq;
++             *   adds x19, x8, x9; csinv x19, x19, xzr, lo; nop
++             */
++            static const uint32_t sat[] = {
++                0, 0x9bc97c0a, 0xd53be048, 0x9b097c09, 0xf100015f,
++                0xda9f0129, 0xab090113, 0xda9f3273, 0xd503201f,
++            };
++
++            vr_tb_sep_put(i, a64_movz_x(9, tpu));
++            for (size_t k = 1; k < ARRAY_SIZE(sat); k++) {
++                vr_tb_sep_put(i + k, sat[k]);
++            }
++            n_delay++;
++        } else if (!vr_tb_skip("toticks") &&
++                   vr_tb_match(tz0, i, us_to_ticks, ARRAY_SIZE(us_to_ticks))) {
++            /*
++             * It aborts on an overflow, and callers pass "forever" as the
++             * largest value that x 24 takes: saturate instead.
++             *   mov x8, #tpu; umulh x9, x0, x8; mul x0, x0, x8;
++             *   cmp x9, #0; csinv x0, x0, xzr, eq; ret
++             */
++            vr_tb_sep_put(i, a64_movz_x(8, tpu));
++            vr_tb_sep_put(i + 1, 0x9bc87c09);
++            vr_tb_sep_put(i + 2, a64_mul_x(0, 0, 8));
++            vr_tb_sep_put(i + 3, 0xf100013f);
++            vr_tb_sep_put(i + 4, 0xda9f0000);
++            vr_tb_sep_put(i + 5, 0xd65f03c0);
++            n_to_ticks++;
++        } else if (!vr_tb_skip("tous") &&
++                   vr_tb_match(tz0, i, ticks_to_us, ARRAY_SIZE(ticks_to_us))) {
++            vr_tb_sep_put(i, a64_movz_w(8, tpu, 0));
++            n_to_us++;
++        }
++    }
++    /* Debugging: VR_TB_POKE=<TZ0 offset>:<instruction>, both hex */
++    if (getenv("VR_TB_POKE")) {
++        unsigned long off = 0, insn = 0;
++
++        if (sscanf(getenv("VR_TB_POKE"), "%lx:%lx", &off, &insn) == 2 &&
++            off % 4 == 0 && off < SEP_TZ0_SIZE) {
++            vr_tb_sep_put(off / 4, insn);
++            info_report("vresearch101: poked 0x%08lx at TZ0+0x%lx", insn, off);
++        }
++    }
++    info_report("vresearch101: sepOS patched for a %" PRIu64 " Hz counter: "
++                "CNTFRQ check at 0x%zx, tick %u, delay_us %u, us_to_ticks %u, "
++                "ticks_to_us %u", vr_counter_hz, 4 * check, n_tick, n_delay,
++                n_to_ticks, n_to_us);
++    if (n_tick != 1 || (getenv("VR_TB_LIB") &&
++                        (n_delay != 1 || n_to_ticks != 1 || n_to_us != 1))) {
++        warn_report("vresearch101: sepOS's timing code isn't the one this "
++                    "was written for; its delays may be off");
++    }
++    return true;
++}
++
++/*
++ * The triggers: SPTM's first SPRR/GXF set-up on an AP core (under TCG; under
++ * KVM vr_kvm_patch_images() calls vr_tb_patch_adt()), and the SEP core's
++ * GIC CPU interface set-up. Their write functions are wrapped.
++ */
++static const struct {
++    const char *name;
++    uint8_t op0, op1, crn, crm, op2;
++    bool sep;
++} vr_tb_regs[] = {
++    { "SPRR_CONFIG_EL1", 3, 6, 15, 1, 0, false },
++    { "GXF_CONFIG_EL1", 3, 6, 15, 1, 2, false },
++    { "ICC_PMR_EL1", 3, 0, 4, 6, 0, true },
++    { "ICC_IGRPEN1_EL1", 3, 0, 12, 12, 7, true },
++};
++static CPWriteFn *vr_tb_orig[ARRAY_SIZE(vr_tb_regs)];
++
++static void vr_tb_write(CPUARMState *env, const ARMCPRegInfo *ri,
++                        uint64_t value)
++{
++    for (size_t k = 0; k < ARRAY_SIZE(vr_tb_regs); k++) {
++        if (strcmp(ri->name, vr_tb_regs[k].name) == 0) {
++            vr_tb_orig[k](env, ri, value);
++            break;
++        }
++    }
++    if (env_archcpu(env) == vr_tb_machine->sep_cpu) {
++        if (!vr_tb_sep_done && vr_tb_patch_sepos()) {
++            vr_tb_sep_done = true;
++        }
++    } else {
++        vr_tb_patch_adt();
++    }
++}
++
++static void vr_tb_wrap(ARMCPU *cpu, bool sep)
++{
++    for (size_t k = 0; k < ARRAY_SIZE(vr_tb_regs); k++) {
++        ARMCPRegInfo *ri;
++
++        if (vr_tb_regs[k].sep != sep) {
++            continue;
++        }
++        ri = ARMCPRegTable_get(cpu->cp_regs,
++                               ENCODE_AA64_CP_REG(CP_REG_ARM64_SYSREG_CP,
++                                                  vr_tb_regs[k].crn,
++                                                  vr_tb_regs[k].crm,
++                                                  vr_tb_regs[k].op0,
++                                                  vr_tb_regs[k].op1,
++                                                  vr_tb_regs[k].op2));
++        if (ri == NULL || strcmp(ri->name, vr_tb_regs[k].name) != 0) {
++            error_report("vresearch101: no %s to watch for the counter "
++                         "patches", vr_tb_regs[k].name);
++            exit(1);
++        }
++        if (ri->writefn == vr_tb_write) {
++            continue;
++        }
++        vr_tb_orig[k] = ri->writefn ? ri->writefn : raw_write;
++        ri->writefn = vr_tb_write;
++    }
++}
++
++static void vr_tb_init(VResearchMachineState *vms)
++{
++    CPUState *cs;
++
++    vr_tb_machine = vms;
++    if (vr_counter_hz == VR_TIMEBASE_HZ && vr_ap_counter_hz == VR_TIMEBASE_HZ) {
++        return;
++    }
++    if (getenv("VR_TB_NOPATCH")) {
++        vr_tb_adt_done = true;
++        warn_report("vresearch101: VR_TB_NOPATCH: the guest stays unpatched");
++        return;
++    }
++    CPU_FOREACH(cs) {
++        ARMCPU *cpu = ARM_CPU(cs);
++
++        if (cpu == vms->sep_cpu) {
++            if (vr_counter_hz != VR_TIMEBASE_HZ) {
++                vr_tb_wrap(cpu, true);
++            }
++        } else if (!kvm_enabled() && vr_ap_counter_hz != VR_TIMEBASE_HZ) {
++            vr_tb_wrap(cpu, false);
++        }
++    }
++    if (!vms->sep_cpu) {
++        warn_report("vresearch101: no SEP: sepOS's counter patches are off");
++    }
++}
++
+ static void create_sep(VResearchMachineState *vms)
+ {
+     MachineState *ms = MACHINE(vms);
+@@ -904,7 +1309,7 @@ static void create_sep(VResearchMachineState *vms)
+         object_property_set_bool(cpu, "has_el2", false, &error_fatal);
+     }
+     object_property_set_uint(cpu, "rvbar", SEP_ROM_BASE, &error_fatal);
+-    object_property_set_uint(cpu, "cntfrq", VR_TIMEBASE_HZ, &error_fatal);
++    object_property_set_uint(cpu, "cntfrq", vr_counter_hz, &error_fatal);
+     object_property_set_link(cpu, "memory", OBJECT(&vms->sep_mem),
+                              &error_abort);
+     qdev_realize(DEVICE(cpu), NULL, &error_fatal);
+@@ -1266,6 +1671,7 @@ static void mach_vresearch_init(MachineState *machine)
+ 
+     vms->memmap = memmap;
+     machine->usb = true;
++    vr_tb_choose_hz();
+ 
+     possible_cpus = mc->possible_cpu_arch_ids(machine);
+     assert(possible_cpus->len == machine->smp.max_cpus);
+@@ -1289,8 +1695,8 @@ static void mach_vresearch_init(MachineState *machine)
+         }
+         object_property_set_int(cpu, "psci-conduit", QEMU_PSCI_CONDUIT_HVC,
+                                 &error_fatal);
+-        /* The ADT's timebase-frequency; sepOS asserts CNTFRQ == 24 MHz */
+-        object_property_set_uint(cpu, "cntfrq", VR_TIMEBASE_HZ, &error_fatal);
++        /* The ADT's timebase-frequency (patched when not 24 MHz) */
++        object_property_set_uint(cpu, "cntfrq", vr_ap_counter_hz, &error_fatal);
+ 
+         /* Secondary CPUs start in PSCI powered-down state */
+         if (n > 0) {
+@@ -1355,6 +1761,7 @@ static void mach_vresearch_init(MachineState *machine)
+     vresearch_firmware_init(vms, sysmem);
+     create_sep(vms);
+     create_sep_gic(vms);
++    vr_tb_init(vms);
+     create_cfg(vms);
+ 
+     if (kvm_enabled()) {

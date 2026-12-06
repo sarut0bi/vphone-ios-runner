@@ -1,0 +1,35 @@
+From fee006b50d3125ae8b06ff49be9ac170c4512c6f Mon Sep 17 00:00:00 2001
+From: sarut0bi <9832657+sarut0bi@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 12:40:36 +0100
+Subject: [PATCH 5/5] tcg: VPHONE_TCG_DEBUG_ASSERT_OFF turns tcg_debug_assert
+ into nothing
+
+liveness_pass_1's assumptions (la_dead_pref, assert_carry_dead) fail from the first
+translation block (--enable-debug-tcg aborts at guest pc 0x2000008). An optimised build runs
+past the __builtin_unreachable(); a -fprofile-generate build falls into an abort(). The switch
+lets the PGO build train; the failing assumptions remain to be fixed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013Tzy2fnXJybJhqEFAdNspD
+---
+ include/tcg/debug-assert.h | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/include/tcg/debug-assert.h b/include/tcg/debug-assert.h
+index cfd3bd9886..97afd82c78 100644
+--- a/include/tcg/debug-assert.h
++++ b/include/tcg/debug-assert.h
+@@ -12,7 +12,12 @@
+ # define tcg_debug_assert(X) do { assert(X); } while (0)
+ # define tcg_debug_assert_not_reached() assert_not_reached()
+ #else
+-#ifdef NDEBUG
++/*
++ * VPHONE_TCG_DEBUG_ASSERT_OFF: drop the assumptions instead of telling the compiler they hold. Some of
++ * liveness_pass_1's (la_dead_pref, assert_carry_dead) fail on this fork from the first translation block:
++ * an optimised build runs past them, an instrumented one (-fprofile-generate) falls into an abort().
++ */
++#if defined NDEBUG || defined VPHONE_TCG_DEBUG_ASSERT_OFF
+ # define tcg_debug_assert(X) (void)0
+ #else
+ # define tcg_debug_assert(X) \
