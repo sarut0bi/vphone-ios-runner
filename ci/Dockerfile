@@ -31,7 +31,19 @@ RUN git clone "$VPHONE_LINUX_REPO" vphone-linux && git -C vphone-linux checkout 
 RUN cd vphone-linux && ./setup/setup.sh deps -y
 # rustup (installed by the deps phase) puts cargo in ~/.cargo/bin, which a non-login RUN shell does not have.
 ENV PATH=/home/vphone/.cargo/bin:$PATH
-RUN cd vphone-linux && ./setup/setup.sh sources -y && ./setup/setup.sh build -y
+# Local QEMU patches (qemu-patches/, applied to the pinned qemu submodule between "sources", which checks
+# it out, and "build"): VPHONE_VSOCK_DETACH, which CRIU snapshots need (vphone-snapshot.sh).
+COPY --chown=vphone:vphone qemu-patches/ /home/vphone/qemu-patches/
+# The build's last step compiles linux-apfs-rw against /lib/modules/$(uname -r)/build, and in a container
+# uname -r is the build host's kernel: on a host that does not run Ubuntu's generic kernel (e.g. Google
+# Cloud's -gcp kernel) its headers are not there. The image never loads that module (only create-vm.sh does,
+# on the host), so point that path at the generic headers the deps phase installed.
+RUN k=$(uname -r); [ -e "/lib/modules/$k/build" ] || { \
+      h=$(ls -d /usr/src/linux-headers-*-generic | sort -V | tail -1); \
+      sudo mkdir -p "/lib/modules/$k" && sudo ln -s "$h" "/lib/modules/$k/build"; }
+RUN cd vphone-linux && ./setup/setup.sh sources -y \
+ && git -C qemu apply --verbose /home/vphone/qemu-patches/*.patch \
+ && ./setup/setup.sh build -y
 
 FROM build AS prune
 # qemu-utils: qemu-img, for the per-job copy-on-write overlay over the reference disk (installed
