@@ -192,6 +192,9 @@ local patch, not in vphone-linux yet).
 | `criu restore` + QMP `cont` | **2.7 s**, WDA answers at once, vphoned too |
 | Same image restored 3 times | the-internet scenarios pass each time |
 | Podman: `container checkpoint --export`, then `restore --import` twice in parallel | both copies run with the same vsock CID 3 (one network namespace each, `net.vsock.child_ns_mode=local`); the import unpacks 11 GB per copy: 48 – 61 s |
+| (c4d-standard-16, slimmed VM, PGO QEMU, 30 Hz) Podman: `container checkpoint --create-image` (once, WDA ready after 111 s) | 159 s, a 9.8 GB image |
+| Podman: `container restore <image>`, 1 copy | 8.5 s |
+| Podman: `container restore <image>`, 2 copies in parallel + QMP `cont` until WDA answers | **36 s** (both); then native test app 11/11 in each (install 7 – 8 s, app 50.4 s) |
 
 
 ## Google Cloud c4d-standard-48 (December 2026)

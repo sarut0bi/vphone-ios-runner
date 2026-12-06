@@ -23,10 +23,10 @@
 
 1. **VM snapshot**: works with CRIU on the whole QEMU process (prototype, December 2026, see
    measurements): restore in 2.7 s with WDA ready, instead of ≈ 2–6 min of boot. QEMU's own migration is
-   not an option (the GPU device's state lives in reims-vgpu and blocks it). Left: tests of the vsock patch (stop/cont without CRIU, stop during a transfer, a failed reopen, QEMU quitting
-   while detached) and sending it upstream,
-   storing and fetching the ≈ 11 GB image per host, a faster restore of parallel copies than Podman's
-   import, and a snapshot taken after Safari's first (cold) start.
+   not an option (the GPU device's state lives in reims-vgpu and blocks it). Left: tests of the vsock patch (stop/cont without CRIU, stop during a
+   transfer, a failed reopen, QEMU quitting while detached) and sending it upstream,
+   storing and fetching the ≈ 11 GB image per host, a faster restore of parallel copies (a checkpoint
+   image instead of an archive: 2 copies with WDA ready in 36 s instead of 48 – 61 s, 8.5 s for one copy), and a snapshot taken after Safari's first (cold) start.
 2. **WDA settings**: `waitForIdleTimeout=0`, `animationCoolOffTimeout=0`, a smaller snapshot depth; Reduce
    Motion in the reference VM. Often 30–50 % on this kind of suite.
 3. **Several VMs per host** and the suite split between them (in progress). With one network namespace
