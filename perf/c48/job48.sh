@@ -7,7 +7,7 @@ export QEMU=${QEMU:-$HOME/pgo-ab/pgo-lto/qemu-system-aarch64} GFX_MODES=${GFX_MO
 name=$1 cid=$2 port=$3 sc=${4:-}
 out=$PWD/runs/$name
 rm -rf "$out" "$out-cache"; mkdir -p "$out/t"; cp -a cache-ref/.cache "$out-cache"
-cp $HOME/c48/tests/the-internet-wda.mjs $HOME/c48/type-bench.mjs "$out/t/"
+cp $HOME/c48/tests/*.mjs $HOME/c48/type-bench.mjs "$out/t/"
 t0=$(date +%s)
 CID=$cid WDA_PORT=$port VPHONE_REF_VM=$HOME/vphone-ref/vm-trim VPHONE_WORK=$out/work VPHONE_GPU_CACHE=$out-cache \
   WDA_CONFIG=$HOME/vphone-ref/wda.xctestconfiguration $HOME/c48/ci/vphone-ci-run.sh bash -c '

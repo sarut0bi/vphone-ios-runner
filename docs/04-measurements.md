@@ -291,6 +291,22 @@ With the check and the tick patched (the defaults):
   up within 40 minutes. Getting to WDA at 1 GHz needs a bigger host, for example a c4d under TCG with
   `VR_CNTFRQ=1000000000`.
 
+**Validated up to WDA and the tests** (2026-12-06, Google Cloud c4d-standard-16, TCG, the fix's QEMU built
+on `vphone-kvm`, slimmed VM, `job48.sh` with SMP 6 and 8 GB, one job at 24 MHz and one at 1 GHz started 2 s
+apart, cold GPU caches, two rounds):
+
+| | 24 MHz | 1 GHz (`VR_CNTFRQ`) |
+|---|---|---|
+| sepOS | alive, no panic | alive, no panic (check and tick patched, 38 device-tree nodes) |
+| WDA ready | 195 s / 177 s | 187 s / 195 s |
+| Light suite (8 scenarios), round 2 | 8/8 | **8/8**, each scenario within the 24 MHz run's spread |
+| Typing (8 strings at 10/15/30/60 keys/s) | 8/8 at 10 and 15, 0/8 at 30 and 60 | the same |
+| Boot log | 2 `AKS … unwrap_key failed`, 6–7 AppleCredentialManager lines | the same |
+
+(Round 1 ran no scenario in either job: `job48.sh` did not copy `tests/http.mjs`; fixed.) So libShared's
+delays, 41.7× too short at 1 GHz, did not show in boot, unlock, WDA, Safari or typing. Under TCG only the
+counter's rate changes; KVM itself stays untested past launchd.
+
 Armv8.6 and later fix the counter at 1 GHz, so the same patches should serve every recent Arm server.
 
 **TCG, light suite** (8 scenarios: home, checkboxes, dropdown, js-alerts, iframe, infinite-scroll, tables,

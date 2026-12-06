@@ -55,9 +55,13 @@
      1 GHz (`VR_CNTFRQ`): the SEP boots. sepOS's libShared cannot be patched (any change makes sks
      panic), so its delays stay 41.7× too short at 1 GHz.
 
-   Next: a job up to WDA at 1 GHz under TCG on a c4d (the laptop is too slow), then a metal session to
-   measure KVM's speed and throughput against the break-even in [06-costs.md](06-costs.md)
-   (≥ 47 jobs/h).
+   - validated under TCG at 1 GHz on a c4d (2026-12-06): WDA ready, light suite 8/8, typing and boot
+     log the same as at 24 MHz.
+
+   **Set aside** (2026-12-06): a metal session (≈ 5.7 $/h, kernel to rebuild) is out of proportion for now.
+   If taken up again: boot under KVM with the fix, then measure speed and throughput against the
+   break-even in [06-costs.md](06-costs.md) (≥ 47 jobs/h on that machine; AWS c7g.metal is the cheaper
+   candidate).
 9. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
    Linux (Asahi/Omarchy-M kernel with its patch): iOS needs Apple-specific CPU features (pointer
    authentication with Apple's keys, GXF/SPRR) that Ampere ARM servers do not have. Near-native speed, and
