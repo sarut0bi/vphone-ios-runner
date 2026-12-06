@@ -61,7 +61,10 @@
    **Set aside** (2026-12-06): a metal session (≈ 5.7 $/h, kernel to rebuild) is out of proportion for now.
    If taken up again: boot under KVM with the fix, then measure speed and throughput against the
    break-even in [06-costs.md](06-costs.md) (≥ 47 jobs/h on that machine; AWS c7g.metal is the cheaper
-   candidate).
+   candidate). Plan it as one session with a yes/no goal (WDA ready under KVM) and one throughput figure:
+   2–3 h, ≈ 12–17 $ on the c4a metal with `perf/gcp/metal-setup.sh`. Risks only KVM can show: another
+   24 MHz assumption the TCG test cannot reveal, Apple's pointer authentication emulated over QARMA
+   (pre-signed pointers), and lavapipe, still on the CPU, becoming the bottleneck once the vCPUs are fast.
 9. **Apple Silicon Linux host with KVM.** vphone-linux supports KVM only on an Apple Silicon Mac running
    Linux (Asahi/Omarchy-M kernel with its patch): iOS needs Apple-specific CPU features (pointer
    authentication with Apple's keys, GXF/SPRR) that Ampere ARM servers do not have. Near-native speed, and
