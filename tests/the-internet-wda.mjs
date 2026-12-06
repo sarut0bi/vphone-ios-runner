@@ -11,13 +11,15 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 // Node's own fetch gives up after 300 s without response headers; WDA can take longer (see http.mjs).
 import { httpFetch as fetch } from './http.mjs';
+import { pathToFileURL } from 'node:url';
 
 const MODE = process.env.MODE || 'wda';
 const WDA_URL = process.env.WDA_URL || 'http://127.0.0.1:8100';
 const WDA = MODE === 'appium' ? (process.env.APPIUM_URL || 'http://127.0.0.1:4723') : WDA_URL;
 const SITE = 'https://the-internet.herokuapp.com';
 const only = (process.argv[2] || '').split(',').filter(Boolean);
-const out = new URL('./out/', import.meta.url);
+// OUT_DIR: where results go (default out/ next to this file; parallel jobs each need their own).
+const out = process.env.OUT_DIR ? pathToFileURL(process.env.OUT_DIR.replace(/\/*$/, '/')) : new URL('./out/', import.meta.url);
 await mkdir(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

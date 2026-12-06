@@ -8,6 +8,12 @@
 #      CID (vsock CID, unique per host, default 3), SMP (default 8), MEM (default 8G),
 #      WDA_PORT (host port for WDA, default 8100), VPHONE_QEMU_ARGS (extra QEMU options, word-split), WDA_CONFIG (default <dir of VPHONE_REF_VM>/wda.xctestconfiguration).
 # Writes $VPHONE_WORK/serial.log and $VPHONE_WORK/timings.json.
+#
+# Snapshots (CRIU, driven from the host by vphone-snapshot.sh; QEMU must have VPHONE_VSOCK_DETACH):
+#   VPHONE_SNAPSHOT=hold    boot and bring WDA up as usual, run $VPHONE_WARMUP (optional, e.g. a first Safari
+#                           page), stop the VM (QMP) and wait: the container is checkpointed in that state.
+#   VPHONE_SNAPSHOT=resume  in a container restored from that checkpoint: continue the VM, check WDA (or bring
+#                           it up again with wda-up.sh), then run the command. Exit 3: nothing to resume.
 set -euo pipefail
 VPHONE=${VPHONE:-$HOME/vphone-linux}
 REF=${VPHONE_REF_VM:-/data/vm}
@@ -21,6 +27,58 @@ HERE=$(dirname "$(readlink -f "$0")")
 t0=$(date +%s)
 declare -A T
 mark() { T[$1]=$(( $(date +%s) - t0 )); echo "[${T[$1]}s] $1"; }
+SNAP=${VPHONE_SNAPSHOT:-}
+qmp() {  # qmp '{"execute":...}': one QMP command on $WORK/qmp.sock, prints the reply
+  python3 -I - "$WORK/qmp.sock" "$1" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(sys.argv[1]); f = s.makefile("rw")
+f.readline(); f.write('{"execute":"qmp_capabilities"}\n'); f.flush(); f.readline()
+f.write(sys.argv[2] + "\n"); f.flush()
+while True:
+    line = f.readline()
+    if not line or '"return"' in line or '"error"' in line: print(line.strip()); break
+PY
+}
+write_timings() {  # write_timings STATUS
+  {
+    echo "{"
+    printf '  "snapshot": "%s"' "${SNAP:-none}"
+    for k in copy_vm seed_caches qemu_started resumed wda_ready warmed_up tests_done; do
+      [ -n "${T[$k]:-}" ] && printf ',\n  "%s_s": %s' "$k" "${T[$k]}"
+    done
+    printf ',\n  "test_exit": %s\n}\n' "$1"
+  } > "$WORK/timings.json"
+  cat "$WORK/timings.json"
+}
+
+if [ "$SNAP" = resume ]; then
+  qemu=$(cat "$WORK/qemu.pid" 2>/dev/null || true)
+  if [ -z "$qemu" ] || ! kill -0 "$qemu" 2>/dev/null || [ ! -S "$WORK/qmp.sock" ]; then
+    echo "vphone-ci-run: nothing to resume in $WORK (not a restored snapshot?)" >&2
+    exit 3
+  fi
+  stop() { kill "$qemu" 2>/dev/null || true; }
+  trap stop EXIT
+  qmp '{"execute":"cont"}' >/dev/null
+  mark resumed
+  # WDA was up when the snapshot was taken; give it a few seconds, else bring it up again.
+  ok=0
+  for _ in $(seq 60); do
+    curl -sf -m 2 "http://127.0.0.1:${WDA_PORT}/status" >/dev/null && { ok=1; break; }
+    kill -0 "$qemu" 2>/dev/null || break
+    sleep 1
+  done
+  if [ $ok = 0 ]; then
+    kill -0 "$qemu" 2>/dev/null || { echo "vphone-ci-run: QEMU died after the restore" >&2; exit 3; }
+    VPHONE=$VPHONE QEMU_PID=$qemu WDA_PORT=$WDA_PORT "$HERE/wda-up.sh"
+  fi
+  mark wda_ready
+  status=0
+  WDA_URL="http://127.0.0.1:${WDA_PORT}" "$@" || status=$?
+  mark tests_done
+  write_timings "$status"
+  exit $status
+fi
 
 mkdir -p "$WORK"
 # /dev/shm holds the guest's RAM; a per-user quota (systemd >= 258) or a small --shm-size kills QEMU
@@ -77,11 +135,16 @@ if [ -d "$GPU_CACHE" ]; then
 fi
 mark seed_caches
 
+snap_args=()
+if [ "$SNAP" = hold ]; then
+  export VPHONE_VSOCK_DETACH=1
+  snap_args=(-qmp "unix:$WORK/qmp.sock,server=on,wait=off")
+fi
 HOME=$QEMU_HOME XDG_CACHE_HOME=$QEMU_HOME/.cache \
 GFX=1 WINDOW=0 SMP=$SMP MEM=$MEM LP_NUM_THREADS=$(( SMP > 2 ? SMP - 2 : 1 )) \
   VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json} \
   "$VPHONE/run-vphone.sh" "$WORK/vm" \
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${WDA_PORT}-:8100" ${VPHONE_QEMU_ARGS:-} \
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${WDA_PORT}-:8100" "${snap_args[@]}" ${VPHONE_QEMU_ARGS:-} \
   > "$WORK/serial.log" 2>&1 < /dev/null &
 qemu=$!
 stop() { kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true; }
@@ -91,19 +154,21 @@ mark qemu_started
 VPHONE=$VPHONE QEMU_PID=$qemu WDA_PORT=$WDA_PORT "$HERE/wda-up.sh"
 mark wda_ready
 
+if [ "$SNAP" = hold ]; then
+  if [ -n "${VPHONE_WARMUP:-}" ]; then
+    WDA_URL="http://127.0.0.1:${WDA_PORT}" bash -c "$VPHONE_WARMUP" || echo "vphone-ci-run: warm-up failed (rc=$?)" >&2
+    mark warmed_up
+  fi
+  qmp '{"execute":"stop"}' >/dev/null
+  echo "$qemu" > "$WORK/qemu.pid"
+  write_timings 0
+  echo "vphone-ci-run: snapshot ready (VM stopped, pid $qemu)"
+  wait "$qemu"
+  exit 0
+fi
+
 status=0
 WDA_URL="http://127.0.0.1:${WDA_PORT}" "$@" || status=$?
 mark tests_done
-
-{
-  echo "{"
-  first=1
-  for k in copy_vm seed_caches qemu_started wda_ready tests_done; do
-    [ $first = 1 ] || echo ","
-    first=0
-    printf '  "%s_s": %s' "$k" "${T[$k]:-null}"
-  done
-  printf ',\n  "test_exit": %s\n}\n' "$status"
-} > "$WORK/timings.json"
-cat "$WORK/timings.json"
+write_timings "$status"
 exit $status
