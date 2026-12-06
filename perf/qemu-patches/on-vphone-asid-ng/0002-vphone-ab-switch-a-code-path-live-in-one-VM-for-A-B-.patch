@@ -1,7 +1,7 @@
 From 04a73b982fdfa7146a2b479bc7a3361e610d05fa Mon Sep 17 00:00:00 2001
 From: YahiaAngelo <yahia.mostafa.elsayed@gmail.com>
 Date: Wed, 11 Nov 2026 20:32:30 +0200
-Subject: [PATCH 2/5] vphone-ab: switch a code path live in one VM, for A/B
+Subject: [PATCH 2/6] vphone-ab: switch a code path live in one VM, for A/B
  measurements
 
 VPHONE_AB_FILE=<path>: a thread reads the file twice a second; when its first

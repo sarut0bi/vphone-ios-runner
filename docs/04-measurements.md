@@ -196,6 +196,31 @@ local patch, not in vphone-linux yet).
 | Podman: `container restore <image>`, 1 copy | 8.5 s |
 | Podman: `container restore <image>`, 2 copies in parallel + QMP `cont` until WDA answers | **36 s** (both); then native test app 11/11 in each (install 7 – 8 s, app 50.4 s) |
 
+**`VPHONE_VSOCK_DETACH` tests** (2026-12-06, `perf/criu/vsock-detach-test.sh`, laptop, slimmed VM):
+
+| Test | First patch | With the fix (patch 0006) |
+|---|---|---|
+| 20 stop/cont soon after boot | 20/20: no vhost fd while stopped, one while running | same |
+| 10 stop/cont with vphoned up, a call after each | 10/10 replies | (same code path) |
+| Stop during a 200 MB upload to vphoned | the upload fails at once (2.7 s), a new call after `cont` works | (same) |
+| CID taken by another process while stopped | **QEMU runs on without vsock, silently** | QEMU exits: "cannot reopen with guest cid 52 after a stop: Address already in use" |
+| `open()` failing while stopped (prlimit) | **same silent failure** | QEMU exits: "… Too many open files" |
+| QMP `quit`, SIGTERM while detached | clean exit | clean exit |
+
+**Jobs from a snapshot in the CI** (2026-12-06, c4d-standard-16, `ci/vphone-snapshot.sh` with Podman, slimmed
+VM, PGO QEMU with the fix, SMP 8, 30 Hz, light suite of 8 scenarios, Safari warmed up before the checkpoint):
+
+| | Restore | WDA ready | Job | Scenarios |
+|---|---|---|---|---|
+| Snapshot creation (once) | — | 116 s (boot + warm-up) | + 153 s checkpoint, 9.4 GB image | — |
+| 1 job, cold boot (the fallback path) | — | 106 s | 346 s | 8/8 |
+| 1 job from the snapshot | 7.2 s | **0 s** | **250 s** | 8/8 |
+| 2 jobs at once from the snapshot | 7.3 / 19.2 s | 0 s | 374 s / 366 s (≈ 19 jobs/h) | 8/8, 8/8 |
+| 3 jobs at once (24 guest vCPU on 16) | 7.2 / 45.6 / 45.8 s | 0 – 1 s | 656 – 758 s | 7/8 each: `home` (first page load too slow under that load) |
+
+A job from the snapshot saves the whole boot (≈ 100 s here) and the scenarios take as long as after a cold boot.
+Parallel restores slow each other (the image is unpacked per copy).
+
 
 ## Google Cloud c4d-standard-48 (December 2026)
 

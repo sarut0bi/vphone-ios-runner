@@ -15,8 +15,9 @@ repository.
 | `gcp/criu-try.sh` | CRIU snapshot and restore of a whole QEMU process |
 | `gcp/metal-setup.sh` | a c4a-highmem-96-metal host: TCG, then the KVM kernel, then KVM |
 | `c48/` | the c4d-48 campaigns: `job48.sh` (one job, the-internet suite + typing), `par48.sh` (N at once), `jobapp.sh`/`parapp.sh` (native test app), `campaign48.sh`, `type-bench.mjs` |
+| `criu/vsock-detach-test.sh` | QEMU-level tests of `VPHONE_VSOCK_DETACH`: stop/cont cycles, CID taken or `open()` failing while stopped, quit/SIGTERM while detached, live vphoned calls, stop during an upload |
 | `kvm-timebase/` | the 1 GHz counter work: `tbjob.sh` (one local job), `sepcheck.sh` (SEP verdict only), `catch.sh` (SEP registers at a panic), `im4p.py` and `unlzfse.c` (extract the sepOS and device-tree payloads) |
-| `qemu-patches/on-vphone-asid-ng/` | on qemu-vphone's `vphone-asid-ng`: ASID-tag diagnostic, live A/B switch, TB recycling, `VPHONE_VSOCK_DETACH` (CRIU), `VPHONE_TCG_DEBUG_ASSERT_OFF` (PGO) |
+| `qemu-patches/on-vphone-asid-ng/` | on qemu-vphone's `vphone-asid-ng`: ASID-tag diagnostic, live A/B switch, TB recycling, `VPHONE_VSOCK_DETACH` (CRIU) and its exit on a failed reopen, `VPHONE_TCG_DEBUG_ASSERT_OFF` (PGO) |
 | `qemu-patches/on-vphone-kvm/` | on qemu-vphone's `vphone-kvm`: run on a host whose counter is not 24 MHz (KVM on Axion) |
 
 The patch series apply with `git am` and rebuild the local branches exactly (`vphone-vsock-detach`,

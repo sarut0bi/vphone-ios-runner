@@ -1,7 +1,7 @@
 From 8ed4d3dac1acfcf9c727307d2d174d00a62cd018 Mon Sep 17 00:00:00 2001
 From: YahiaAngelo <yahia.mostafa.elsayed@gmail.com>
 Date: Wed, 11 Nov 2026 20:32:30 +0200
-Subject: [PATCH 3/5] tcg: recycle the oldest code regions when the buffer is
+Subject: [PATCH 3/6] tcg: recycle the oldest code regions when the buffer is
  full (VPHONE_TB_RECYCLE)
 
 When the code buffer is full, QEMU flushes every TB. The iPhone guest fills

@@ -117,5 +117,9 @@ relaunch once after boot; forward the port with `hostfwd`.
 | vhost-vsock | CRIU cannot dump a process holding `/dev/vhost-vsock` | QEMU patch `VPHONE_VSOCK_DETACH=1`: QMP `stop` closes it, `cont` reopens it with the same CID |
 | Files the process has open | restore fails: "File …/serial.log has bad size" | save the overlay disk and the serial log with the image, put them back before each restore |
 | Guest RAM in an unlinked `/dev/shm` file | "Can't dump ghost file … increase limit" | `ghost-limit 16G` in `/etc/criu/*.conf` (Podman passes no such option) |
+| A failed vsock reopen on `cont` (CID taken meanwhile, no fd left) | first patch: the VM ran on without vsock, the job only saw vphoned time out | patch 0006: QEMU exits with the reason; `vphone-snapshot.sh run` then runs the job cold |
+| Derived reference VM inside a container | gold container stops at once: "Could not open backing file …/vm/Disk.img" (the overlay names its backing file by host path) | mount the store at its host path too (`-v /srv/vphone:/srv/vphone:ro`) |
+| Test suites write `out/` next to themselves | `ENOENT: mkdir '/tests/out/'` with a read-only `/tests`; parallel jobs would overwrite each other | `OUT_DIR=/jobs/<name>` |
+| PGO build after a source change | `-Werror=coverage-mismatch`: "source locations … have changed, the profile data may be out of date" | delete that object's `.gcda` (a cold file) and rebuild |
 | Podman `checkpoint` | fails on QEMU's disk locks and slirp's TCP sockets | `--file-locks --tcp-established`; for `restore --import --name` (a new copy), `tcp-close` in the CRIU config (crun has no `--tcp-close`) |
 

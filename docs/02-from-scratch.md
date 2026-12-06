@@ -206,6 +206,27 @@ docker run --rm --device /dev/vhost-vsock --shm-size=12g --security-opt seccomp=
 - The job writes `job/timings.json` (`copy_vm_s`, `qemu_started_s`, `wda_ready_s`, `tests_done_s`,
   `test_exit`), `job/serial.log`, and `tests/out/results.json` with one screenshot per scenario.
 - Any command can replace the suite: it gets `WDA_URL=http://127.0.0.1:8100`.
+- `OUT_DIR=/some/dir` sends a suite's results elsewhere than `tests/out/` (one per job when jobs run in parallel).
+
+**Start jobs from a snapshot (≈ 2 min less per job).** One boot to WDA ready is checkpointed with CRIU; every
+job then restores a copy in 7–20 s with WDA already up. Needs Podman, CRIU (`apt-get install podman criu`),
+Linux ≥ 7.0 and a QEMU with `VPHONE_VSOCK_DETACH` (the series in `perf/qemu-patches/on-vphone-asid-ng/`;
+the published image's QEMU does not have it yet, so mount one and pass `QEMU=`):
+
+```bash
+ci/vphone-snapshot.sh setup                       # once per host boot: CRIU config, vsock namespaces
+STORE=/srv/vphone-store TESTS=$PWD/tests JOBS=/srv/vphone-jobs QEMU=/data/qemu/qemu-system-aarch64 \
+  VPHONE_WARMUP="cd /tmp && node /tests/the-internet-wda.mjs home" \
+  ci/vphone-snapshot.sh create vphone-snap        # once per reference VM / QEMU / host CPU model: ≈ 5 min
+ci/vphone-snapshot.sh run vphone-snap job-42 \
+  bash -c 'OUT_DIR=/jobs/job-42 node /tests/the-internet-wda.mjs'
+```
+
+- Every copy runs in its own container (PID and network namespaces), with the snapshot's vsock CID 3 and WDA
+  port 8100; `net.vsock.child_ns_mode=local` keeps the copies' CIDs apart.
+- `run` falls back to a cold boot when the snapshot is missing, was taken on another CPU model, or does not
+  restore; its last line says which (`snapshot job` or `cold job`).
+- Refresh the snapshot whenever the reference VM, QEMU or the host type changes.
 
 **Your own app.** Build it for a device (unsigned is fine, or a development build), install it, test it:
 
