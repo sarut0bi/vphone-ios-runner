@@ -238,13 +238,44 @@ nor compressed, and offsets are into it):
   the other `*-frequency` properties at 24 MHz on all 32 CPU nodes, so XNU's clock under KVM runs 41.7×
   fast.
 
-Planned fix (load-time patches, as `virt_patches.c` already does for SPTM/TXM/XNU, and only when the host's
-`CNTFRQ_EL0` is not 24 MHz):
+The fix is in QEMU, branch `vphone-kvm-timebase` (commit d63a9c895d, local, not pushed). It patches at load time, as
+`virt_patches.c` already does for SPTM/TXM/XNU, and only when the counter is not 24 MHz:
 
-- in sepOS, about six instructions: drop the check, scale the tick, and turn ×24/÷24 into ×1000/÷1000;
-- for the AP, set `timebase-frequency` in the device tree in RAM to the host's frequency, before XNU reads it.
+- **AP**: it sets `timebase-frequency` to the counter's frequency in every copy of the device tree in RAM,
+  36 nodes in all, at SPTM's first SPRR/GXF write (before XNU reads it).
+- **sepOS kernel**: the check takes the real frequency, and the tick stays 10 ms. Both are patched in TZ0
+  at the SEP's first GIC CPU interface write. That comes after AVPSEPBooter has checked the image and just
+  before `timer.c:19`.
 
-Armv8.6 and later fix the counter at 1 GHz, so the same patch should serve every recent Arm server.
+Under KVM the frequency is the host's `CNTFRQ_EL0`. `VR_CNTFRQ=<Hz>` runs a TCG guest at another
+frequency, which tests all this on any PC.
+
+Local tests (TCG, 4 cores, slimmed VM, `VR_CNTFRQ=1000000000`), up to the SEP's verdict:
+
+| sepOS patches | Outcome |
+|---|---|
+| check + tick + libShared (×24/÷24 made ×1000/÷1000, then saturating) | `SEP Panic: :sks`, `ert/BOOT` |
+| SEP at 1 GHz with all patches, AP left at 24 MHz | the same panic |
+| check + tick, or the check alone | `SEP/OS is alive` |
+| check + tick + only `ticks_to_us` (one instruction) | `SEP Panic: :sks` |
+| check + tick + one `nop` written into unreachable padding of libShared | `SEP Panic: :sks` |
+
+**Any change to libShared makes sks panic at boot, even a `nop` in padding.** Something measures the
+library: there is no code signature, and its hash is not stored in the image. libShared is therefore left
+alone. Its microsecond conversions stay ×24, so its delays and timeouts are 41.7× too short on a 1 GHz
+host. `VR_TB_LIB=1` patches it anyway, for research.
+
+With the check and the tick patched (the defaults):
+
+- **Time to `SEP/OS is alive`**: 17 s at 1 GHz, against 14 s at 24 MHz.
+- **Scanning guest RAM for the device tree**: the first version scanned all of it and took 54 s, because
+  reading a shared-memory guest RAM allocates every page. The scan now reads only resident pages.
+- **Full boot**: at 1 GHz it logs the same lines, errors included, as at 24 MHz.
+- **This laptop** (2 cores / 4 threads, `MEM=4G`, `VPHONED_UP_TIMEOUT=2400`): neither frequency got vphoned
+  up within 40 minutes. Getting to WDA at 1 GHz needs a bigger host, for example a c4d under TCG with
+  `VR_CNTFRQ=1000000000`.
+
+Armv8.6 and later fix the counter at 1 GHz, so the same patches should serve every recent Arm server.
 
 **TCG, light suite** (8 scenarios: home, checkboxes, dropdown, js-alerts, iframe, infinite-scroll, tables,
 hovers), slimmed VM, SMP=8 per job, jobs started 2 s apart:
